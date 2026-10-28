@@ -26,6 +26,10 @@ public class User {
     @Column(name = "is_active")
     private Boolean isActive = true;
 
+    @JsonIgnore
+    @Column(name = "avatar_path")
+    private String avatarPath;
+
     @Column(name = "created_at")
     private Date createdAt;
 
@@ -97,5 +101,13 @@ public class User {
 
     public void setUpdatedAt(Date updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getAvatarPath() {
+        return avatarPath;
+    }
+
+    public void setAvatarPath(String avatarPath) {
+        this.avatarPath = avatarPath;
     }
 }

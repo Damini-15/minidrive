@@ -1,0 +1,80 @@
+package com.example.minidrive.dto;
+
+import java.util.List;
+
+/** Response shapes for the JSON API. Dates are ISO-8601 strings. */
+public final class Dtos {
+
+    private Dtos() {
+    }
+
+    public record FileDto(
+            Long id,
+            String name,
+            String type,
+            String kind,
+            Long size,
+            String createdAt,
+            String deletedAt,
+            Long folderId,
+            String ownerName,
+            String ownerEmail,
+            String permission,
+            long sharedCount,
+            Long shareId) {
+    }
+
+    public record FolderDto(Long id, String name, String createdAt, long fileCount) {
+    }
+
+    public record UserDto(Long id, String userName, String email, boolean hasAvatar) {
+    }
+
+    public record ShareDto(Long id, UserDto user, String permission, String createdAt) {
+    }
+
+    public record ProfileDto(
+            Long id,
+            String userName,
+            String email,
+            boolean hasAvatar,
+            String createdAt) {
+    }
+
+    public record ActivityDto(Long id, String action, String fileName, String details, String createdAt) {
+    }
+
+    public record Bucket(String key, String label, long count, long bytes) {
+    }
+
+    public record StorageStats(
+            long totalFiles,
+            long usedBytes,
+            long quotaBytes,
+            long remainingBytes,
+            double usedPercent,
+            long trashFiles,
+            long trashBytes,
+            long sharedByMe,
+            long sharedWithMe,
+            List<Bucket> breakdown) {
+    }
+
+    public record RenameRequest(String name) {
+    }
+
+    public record MoveRequest(Long folderId) {
+    }
+
+    public record ShareRequest(String email, String permission) {
+    }
+
+    public record FolderRequest(String name) {
+    }
+
+    public record ProfileUpdateRequest(String userName) {
+    }
+
+    public record PasswordRequest(String currentPassword, String newPassword) {
+    }
+}

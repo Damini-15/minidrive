@@ -42,6 +42,13 @@ public class File {
     @Column(name = "is_deleted")
     private Boolean isDeleted = false;
 
+    @ManyToOne
+    @JoinColumn(name = "folder_id")
+    private Folder folder;
+
+    @Column(name = "deleted_at")
+    private Date deletedAt;
+
 
     @PrePersist
     public void onCreation() {
@@ -141,5 +148,21 @@ public class File {
 
     public void setIsDeleted(Boolean deleted) {
         isDeleted = deleted;
+    }
+
+    public Folder getFolder() {
+        return folder;
+    }
+
+    public void setFolder(Folder folder) {
+        this.folder = folder;
+    }
+
+    public Date getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Date deletedAt) {
+        this.deletedAt = deletedAt;
     }
 }

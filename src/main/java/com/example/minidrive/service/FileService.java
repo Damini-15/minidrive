@@ -1,14 +1,28 @@
 package com.example.minidrive.service;
 
+import com.example.minidrive.dto.Dtos.FileDto;
 import com.example.minidrive.entity.File;
 import com.example.minidrive.entity.FileShare;
+import com.example.minidrive.entity.Folder;
+import com.example.minidrive.entity.Permission;
 import com.example.minidrive.entity.User;
+import com.example.minidrive.exception.ApiException;
 import com.example.minidrive.repository.FileRepository;
+import com.example.minidrive.repository.FileShareRepository;
+import com.example.minidrive.repository.FolderRepository;
 import com.example.minidrive.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
-import com.example.minidrive.repository.FileShareRepository;
+
 import java.io.IOException;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class FileService {
@@ -17,99 +31,344 @@ public class FileService {
     private final FileRepository fileRepository;
     private final UserRepository userRepository;
     private final FileShareRepository fileShareRepository;
+    private final FolderRepository folderRepository;
+    private final ActivityService activityService;
+    private final ThumbnailService thumbnailService;
+    private final StorageService storageService;
+
+    @Value("${app.upload.max-bytes}")
+    private long maxUploadBytes;
+
     public FileService(
             S3Service s3Service,
             FileRepository fileRepository,
             UserRepository userRepository,
-            FileShareRepository fileShareRepository) {
-
+            FileShareRepository fileShareRepository,
+            FolderRepository folderRepository,
+            ActivityService activityService,
+            ThumbnailService thumbnailService,
+            StorageService storageService) {
         this.s3Service = s3Service;
         this.fileRepository = fileRepository;
         this.userRepository = userRepository;
         this.fileShareRepository = fileShareRepository;
+        this.folderRepository = folderRepository;
+        this.activityService = activityService;
+        this.thumbnailService = thumbnailService;
+        this.storageService = storageService;
     }
 
-    public File uploadFile(MultipartFile file, String email) throws IOException {
+    // ---------- helpers ----------
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        String filePath = s3Service.uploadFile(file, user.getId());
-
-        File newFile = new File();
-
-        newFile.setUser(user);
-        newFile.setFileName(file.getOriginalFilename());
-        newFile.setFilePath(filePath);
-        newFile.setFileSize(file.getSize());
-
-        String contentType = file.getContentType();
-
-        if (contentType != null && contentType.contains("/")) {
-            newFile.setFileType(contentType.substring(contentType.indexOf("/") + 1));
-        } else {
-            newFile.setFileType("unknown");
-        }
-
-        newFile.setIsDeleted(false);
-
-        return fileRepository.save(newFile);
+    public User user(String email) {
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
     }
-    public java.util.List<File> getUserFiles(String email) {
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        return fileRepository.findByUserIdAndIsDeletedFalse(user.getId());
-    }
-    public File getFileForDownload(Long fileId, String email) {
-
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        File file = fileRepository.findById(fileId)
-                .orElseThrow(() -> new RuntimeException("File not found"));
-
-        // File must not be deleted
-        if (file.getIsDeleted()) {
-            throw new RuntimeException("File has been deleted");
-        }
-
-        // Owner can download
+    /** The user's access to a file, or null when they have none. */
+    public Permission permissionOn(File file, User user) {
         if (file.getUser().getId().equals(user.getId())) {
-            return file;
+            return Permission.OWNER;
         }
-
-        // Check if the file was shared with this user
-        FileShare fileShare = fileShareRepository
-                .findByFileIdAndSharedWithUserId(fileId, user.getId())
-                .orElseThrow(() -> new RuntimeException("Access denied"));
-
-        // Only VIEW permission allows downloading
-        if (!"VIEW".equalsIgnoreCase(fileShare.getPermission())) {
-            throw new RuntimeException("Access denied");
+        if (Boolean.TRUE.equals(file.getIsDeleted())) {
+            return null;
         }
+        return fileShareRepository
+                .findByFileIdAndSharedWithUserId(file.getId(), user.getId())
+                .map(share -> parse(share.getPermission()))
+                .orElse(null);
+    }
 
+    private Permission parse(String value) {
+        try {
+            return Permission.valueOf(value.toUpperCase(Locale.ROOT));
+        } catch (Exception e) {
+            return Permission.VIEW;
+        }
+    }
+
+    /** Loads a file the user may access at the given level; owners may also reach files in Trash. */
+    public File accessible(Long fileId, User user, Permission minimum) {
+        File file = fileRepository.findById(fileId)
+                .orElseThrow(() -> ApiException.notFound("File not found"));
+        Permission permission = permissionOn(file, user);
+        if (permission == null) {
+            throw ApiException.notFound("File not found");
+        }
+        if (!permission.atLeast(minimum)) {
+            throw ApiException.forbidden("You do not have permission to do this");
+        }
         return file;
     }
-    public void deleteFile(Long fileId, String email) {
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+    private File owned(Long fileId, User user) {
+        return accessible(fileId, user, Permission.OWNER);
+    }
 
-        File file = fileRepository.findById(fileId)
-                .orElseThrow(() -> new RuntimeException("File not found"));
+    private static boolean deleted(File file) {
+        return Boolean.TRUE.equals(file.getIsDeleted());
+    }
 
-        if (!file.getUser().getId().equals(user.getId())) {
-            throw new RuntimeException("Access denied");
+    private Map<Long, Long> sharedCounts(User owner) {
+        return fileShareRepository.findByFileUserId(owner.getId()).stream()
+                .collect(Collectors.groupingBy(s -> s.getFile().getId(), Collectors.counting()));
+    }
+
+    private FileDto dto(File file, Permission permission, long sharedCount, Long shareId) {
+        User owner = file.getUser();
+        return new FileDto(
+                file.getId(),
+                file.getFileName(),
+                FileKind.extension(file.getFileName()).toUpperCase(Locale.ROOT),
+                FileKind.of(file.getFileName()),
+                file.getFileSize(),
+                file.getCreatedAt() == null ? null : file.getCreatedAt().toInstant().toString(),
+                file.getDeletedAt() == null ? null : file.getDeletedAt().toInstant().toString(),
+                file.getFolder() == null ? null : file.getFolder().getId(),
+                displayName(owner),
+                owner.getEmail(),
+                permission.name(),
+                sharedCount,
+                shareId);
+    }
+
+    public static String displayName(User user) {
+        if (user.getUserName() != null && !user.getUserName().isBlank()) {
+            return user.getUserName();
+        }
+        return user.getEmail().split("@")[0];
+    }
+
+    // ---------- upload ----------
+
+    public FileDto upload(MultipartFile multipart, String email, Long folderId) throws IOException {
+        User user = user(email);
+
+        if (multipart == null || multipart.isEmpty()) {
+            throw ApiException.badRequest("Choose a file to upload");
         }
 
-        if (file.getIsDeleted()) {
-            throw new RuntimeException("File already deleted");
+        String name = cleanName(multipart.getOriginalFilename());
+        String ext = FileKind.extension(name);
+
+        if (!FileKind.ALLOWED_EXTENSIONS.contains(ext)) {
+            throw ApiException.badRequest("Unsupported file type. Allowed: PDF, DOCX, JPG, JPEG, PNG");
+        }
+        if (multipart.getSize() > maxUploadBytes) {
+            throw new ApiException(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
+                    "File is too large. Maximum size is " + (maxUploadBytes / (1024 * 1024)) + " MB");
         }
 
-        file.setIsDeleted(true);
+        byte[] head = new byte[8];
+        try (var in = multipart.getInputStream()) {
+            int read = in.read(head);
+            if (read < 4 || !FileKind.magicMatches(ext, head)) {
+                throw ApiException.badRequest("File content does not match its ." + ext + " extension");
+            }
+        }
 
+        if (storageService.usedBytes(user) + multipart.getSize() > storageService.quotaBytes()) {
+            throw new ApiException(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
+                    "Storage quota exceeded. Free up space by emptying the trash");
+        }
+
+        Folder folder = folderId == null ? null : ownedFolder(folderId, user);
+
+        File file = new File();
+        file.setUser(user);
+        file.setFolder(folder);
+        file.setFileName(name);
+        file.setFilePath(s3Service.uploadFile(multipart, user.getId(), name));
+        file.setFileSize(multipart.getSize());
+        file.setFileType(FileKind.contentType(name));
+        file.setIsDeleted(false);
+        file = fileRepository.save(file);
+
+        activityService.log(user, "UPLOAD", name, null);
+        return dto(file, Permission.OWNER, 0, null);
+    }
+
+    private String cleanName(String original) {
+        String name = original == null ? "" : original.replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1).trim();
+        if (name.isEmpty()) {
+            throw ApiException.badRequest("File has no name");
+        }
+        return name.length() > 200 ? name.substring(name.length() - 200) : name;
+    }
+
+    private Folder ownedFolder(Long folderId, User user) {
+        Folder folder = folderRepository.findById(folderId)
+                .orElseThrow(() -> ApiException.notFound("Folder not found"));
+        if (!folder.getUser().getId().equals(user.getId())) {
+            throw ApiException.notFound("Folder not found");
+        }
+        return folder;
+    }
+
+    // ---------- listing ----------
+
+    /**
+     * My Files. Without a search term or "all" it shows one folder level
+     * (the root when folderId is null).
+     */
+    public List<FileDto> list(String email, String q, String kind, String sort, String dir,
+                              Long folderId, boolean all) {
+        User user = user(email);
+        Map<Long, Long> counts = sharedCounts(user);
+        boolean searching = q != null && !q.isBlank();
+        String needle = searching ? q.trim().toLowerCase(Locale.ROOT) : "";
+
+        List<File> files = fileRepository.findByUserIdAndIsDeletedFalse(user.getId()).stream()
+                .filter(f -> all || searching
+                        || (folderId == null ? f.getFolder() == null
+                        : f.getFolder() != null && f.getFolder().getId().equals(folderId)))
+                .filter(f -> !searching || f.getFileName().toLowerCase(Locale.ROOT).contains(needle))
+                .filter(f -> kind == null || kind.isBlank() || kind.equals(FileKind.of(f.getFileName())))
+                .sorted(comparator(sort, dir))
+                .toList();
+
+        return files.stream()
+                .map(f -> dto(f, Permission.OWNER, counts.getOrDefault(f.getId(), 0L), null))
+                .toList();
+    }
+
+    private Comparator<File> comparator(String sort, String dir) {
+        Comparator<File> comparator = switch (sort == null ? "date" : sort) {
+            case "name" -> Comparator.comparing(f -> f.getFileName().toLowerCase(Locale.ROOT));
+            case "size" -> Comparator.comparing(f -> f.getFileSize() == null ? 0L : f.getFileSize());
+            default -> Comparator.comparing(File::getCreatedAt, Comparator.nullsFirst(Comparator.naturalOrder()));
+        };
+        boolean descending = dir == null ? !"name".equals(sort) : "desc".equalsIgnoreCase(dir);
+        return descending ? comparator.reversed() : comparator;
+    }
+
+    public List<FileDto> recent(String email, int limit) {
+        User user = user(email);
+        Map<Long, Long> counts = sharedCounts(user);
+        return fileRepository.findByUserIdAndIsDeletedFalse(user.getId()).stream()
+                .sorted(Comparator.comparing(File::getCreatedAt).reversed())
+                .limit(limit)
+                .map(f -> dto(f, Permission.OWNER, counts.getOrDefault(f.getId(), 0L), null))
+                .toList();
+    }
+
+    public List<FileDto> trash(String email) {
+        User user = user(email);
+        return fileRepository.findByUserIdAndIsDeletedTrue(user.getId()).stream()
+                .sorted(Comparator.comparing(
+                        (File f) -> f.getDeletedAt() == null ? new Date(0) : f.getDeletedAt()).reversed())
+                .map(f -> dto(f, Permission.OWNER, 0, null))
+                .toList();
+    }
+
+    public List<FileDto> sharedWithMe(String email) {
+        User user = user(email);
+        return fileShareRepository.findBySharedWithUserId(user.getId()).stream()
+                .filter(s -> !deleted(s.getFile()))
+                .sorted(Comparator.comparing(FileShare::getCreatedAt).reversed())
+                .map(s -> dto(s.getFile(), parse(s.getPermission()), 0, s.getId()))
+                .toList();
+    }
+
+    // ---------- content ----------
+
+    public record Content(File file, byte[] data) {
+    }
+
+    public Content download(Long id, String email) {
+        User user = user(email);
+        File file = accessible(id, user, Permission.DOWNLOAD);
+        if (deleted(file)) {
+            throw ApiException.badRequest("File is in the trash");
+        }
+        byte[] data = s3Service.downloadFile(file.getFilePath());
+        activityService.log(user, "DOWNLOAD", file.getFileName(), null);
+        return new Content(file, data);
+    }
+
+    public Content preview(Long id, String email) {
+        User user = user(email);
+        File file = accessible(id, user, Permission.VIEW);
+        return new Content(file, s3Service.downloadFile(file.getFilePath()));
+    }
+
+    /** PNG thumbnail bytes, or null when the type has no preview. */
+    public byte[] thumbnail(Long id, String email) {
+        User user = user(email);
+        File file = accessible(id, user, Permission.VIEW);
+        String ext = FileKind.extension(file.getFileName());
+        if (ext.equals("docx")) {
+            return null;
+        }
+        return thumbnailService.render(s3Service.downloadFile(file.getFilePath()), ext);
+    }
+
+    // ---------- changes ----------
+
+    public FileDto rename(Long id, String email, String newName) {
+        User user = user(email);
+        File file = owned(id, user);
+        String oldName = file.getFileName();
+        String ext = FileKind.extension(oldName);
+
+        String name = newName == null ? "" : newName.trim();
+        if (name.isEmpty() || name.contains("/") || name.contains("\\")) {
+            throw ApiException.badRequest("Enter a valid file name");
+        }
+        if (!FileKind.extension(name).equals(ext)) {
+            name = name + "." + ext;
+        }
+        if (name.length() > 200) {
+            throw ApiException.badRequest("File name is too long");
+        }
+
+        file.setFileName(name);
         fileRepository.save(file);
+        activityService.log(user, "RENAME", name, "from " + oldName);
+        return dto(file, Permission.OWNER, 0, null);
+    }
+
+    public void move(Long id, String email, Long folderId) {
+        User user = user(email);
+        File file = owned(id, user);
+        file.setFolder(folderId == null ? null : ownedFolder(folderId, user));
+        fileRepository.save(file);
+    }
+
+    public void softDelete(Long id, String email) {
+        User user = user(email);
+        File file = owned(id, user);
+        if (deleted(file)) {
+            throw ApiException.badRequest("File already deleted");
+        }
+        file.setIsDeleted(true);
+        file.setDeletedAt(new Date());
+        fileRepository.save(file);
+        activityService.log(user, "DELETE", file.getFileName(), "moved to trash");
+    }
+
+    public void restore(Long id, String email) {
+        User user = user(email);
+        File file = owned(id, user);
+        if (!deleted(file)) {
+            throw ApiException.badRequest("File is not in the trash");
+        }
+        file.setIsDeleted(false);
+        file.setDeletedAt(null);
+        fileRepository.save(file);
+        activityService.log(user, "RESTORE", file.getFileName(), null);
+    }
+
+    public void deleteForever(Long id, String email) {
+        User user = user(email);
+        File file = owned(id, user);
+        if (!deleted(file)) {
+            throw ApiException.badRequest("Move the file to the trash first");
+        }
+        fileShareRepository.deleteAll(fileShareRepository.findByFileId(file.getId()));
+        s3Service.deleteFile(file.getFilePath());
+        fileRepository.delete(file);
+        activityService.log(user, "DELETE", file.getFileName(), "deleted permanently");
     }
 }

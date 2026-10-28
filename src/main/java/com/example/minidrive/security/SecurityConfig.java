@@ -62,9 +62,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
 
                 .securityContext(context -> context
-                        .securityContextRepository(
-                                securityContextRepository
-                        )
+                        .securityContextRepository(securityContextRepository)
+                        .requireExplicitSave(true)
                 )
 
                 .authorizeHttpRequests(auth -> auth
@@ -75,6 +74,7 @@ public class SecurityConfig {
                                 "/register.html",
                                 "/dashboard.html",
                                 "/style.css",
+                                "/dashboard.css",
                                 "/script.js",
                                 "/css/**",
                                 "/js/**",

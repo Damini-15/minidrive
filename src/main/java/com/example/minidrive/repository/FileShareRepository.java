@@ -10,6 +10,10 @@ public interface FileShareRepository extends JpaRepository<FileShare, Long> {
 
     List<FileShare> findBySharedWithUserId(Long userId);
 
+    List<FileShare> findByFileId(Long fileId);
+
+    List<FileShare> findByFileUserId(Long ownerId);
+
     Optional<FileShare> findByFileIdAndSharedWithUserId(
             Long fileId,
             Long userId

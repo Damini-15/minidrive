@@ -1,0 +1,697 @@
+import { api, fmtSize, fmtDate, timeAgo } from "./api.js";
+import { h, icon, toast, modal, confirmDialog, promptDialog } from "./ui.js";
+
+const ALLOWED = ["pdf", "docx", "jpg", "jpeg", "png"];
+const MAX_BYTES = 10 * 1024 * 1024;
+const RANK = { VIEW: 1, DOWNLOAD: 2, RESHARE: 3, OWNER: 4 };
+const NAV = [
+    ["dashboard", "Dashboard", "home"],
+    ["files", "My Files", "folder"],
+    ["shared", "Shared", "share"],
+    ["recent", "Recent", "clock"],
+    ["trash", "Trash", "trash"],
+    ["profile", "Profile", "user"],
+];
+const SEGMENT_COLORS = {
+    images: "#ffb26b", pdf: "#5bd0e8", word: "#7c8cfa", other: "#b8c4ff", trash: "#fb8a8a",
+};
+
+const state = {
+    view: "dashboard",
+    folderId: null,
+    folders: [],
+    sort: "date",
+    dir: "desc",
+    kind: "",
+    q: "",
+    profile: null,
+    stats: null,
+    avatarV: Date.now(),
+};
+let renderToken = 0;
+
+const viewEl = document.getElementById("view");
+const sideEl = document.getElementById("side");
+const searchEl = document.getElementById("search");
+const kindEl = document.getElementById("kindFilter");
+
+// ---------- shared bits ----------
+
+const can = (file, level) => RANK[file.permission] >= RANK[level];
+
+function avatar(user, size = 40) {
+    const box = h("div", { class: "avatar", style: `width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px` },
+        (user.userName || user.email || "?").charAt(0).toUpperCase());
+    if (user.hasAvatar) {
+        const img = h("img", { src: `/api/users/${user.id}/avatar?v=${state.avatarV}`, alt: "" });
+        img.onload = () => box.replaceChildren(img);
+    }
+    return box;
+}
+
+function fileThumb(file, cls = "thumb") {
+    const box = h("div", { class: `${cls} kind-${file.kind}` }, icon(file.kind === "images" ? "image" : "file"));
+    if (file.kind === "images" || file.kind === "pdf") {
+        const img = h("img", { src: `/api/files/${file.id}/thumbnail`, alt: "" });
+        img.onload = () => box.replaceChildren(img);
+    }
+    return box;
+}
+
+const ibtn = (name, title, onclick, extra = "") =>
+    h("button", { class: `ibtn ${extra}`, title, "aria-label": title, type: "button", onclick }, icon(name));
+
+const empty = (iconName, text) => h("div", { class: "empty" }, icon(iconName), h("div", {}, text));
+
+async function act(fn, success) {
+    try {
+        const result = await fn();
+        if (success) toast(success, "success");
+        return result ?? true;
+    } catch (error) {
+        toast(error.message, "error");
+        return false;
+    }
+}
+
+// ---------- file actions ----------
+
+function previewFile(file) {
+    const url = `/api/files/${file.id}/preview`;
+    let content;
+    if (file.kind === "images") content = h("img", { class: "preview-img", src: url, alt: file.name });
+    else if (file.kind === "pdf") content = h("iframe", { class: "preview-frame", src: url, title: file.name });
+    else content = h("p", {}, "A preview is not available for this file type.",
+            can(file, "DOWNLOAD") ? " Download it to open it." : "");
+    modal({ title: file.name, content, wide: file.kind !== "word" });
+}
+
+async function downloadFile(file) {
+    await act(async () => {
+        const blob = await api(`/files/${file.id}/download`, { blob: true });
+        const url = URL.createObjectURL(blob);
+        const link = h("a", { href: url, download: file.name });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    });
+    loadStats();
+}
+
+async function renameFile(file) {
+    const name = await promptDialog({ title: "Rename file", label: "File name", value: file.name });
+    if (name && name !== file.name) {
+        if (await act(() => api(`/files/${file.id}/rename`, { method: "PATCH", json: { name } }), "File renamed")) refresh();
+    }
+}
+
+async function moveFile(file) {
+    const folders = await api("/folders");
+    const select = h("select", { class: "input" },
+        h("option", { value: "" }, "My Files (no folder)"),
+        folders.map(f => h("option", { value: f.id, selected: f.id === file.folderId }, f.name)));
+    modal({
+        title: "Move file",
+        content: h("div", { class: "field" }, h("label", {}, `Move "${file.name}" to`), select),
+        buttons: [
+            { label: "Cancel", kind: "ghost" },
+            {
+                label: "Move", kind: "primary", onClick: async () => {
+                    const ok = await act(() => api(`/files/${file.id}/move`, {
+                        method: "PATCH", json: { folderId: select.value ? Number(select.value) : null },
+                    }), "File moved");
+                    if (!ok) return false;
+                    refresh();
+                },
+            },
+        ],
+    });
+}
+
+async function trashFile(file) {
+    const ok = await confirmDialog({
+        title: "Move to trash?",
+        message: `"${file.name}" will be moved to the trash. You can restore it from there.`,
+        confirmLabel: "Move to trash", danger: true,
+    });
+    if (ok && await act(() => api(`/files/${file.id}`, { method: "DELETE" }), "Moved to trash")) refresh();
+}
+
+function fileActions(file) {
+    return h("div", { class: "acts" },
+        ibtn("eye", "Preview", () => previewFile(file)),
+        can(file, "DOWNLOAD") && ibtn("download", "Download", () => downloadFile(file)),
+        can(file, "RESHARE") && ibtn("share", "Share", () => openShare(file)),
+        can(file, "OWNER") && ibtn("edit", "Rename", () => renameFile(file)),
+        can(file, "OWNER") && ibtn("move", "Move to folder", () => moveFile(file)),
+        can(file, "OWNER") && ibtn("trash", "Delete", () => trashFile(file), "danger"));
+}
+
+// ---------- share dialog ----------
+
+const PERMISSION_OPTIONS = [
+    ["VIEW", "Viewer - can only view"],
+    ["DOWNLOAD", "Downloader - can view and download"],
+    ["RESHARE", "Can re-share - view, download and share"],
+];
+
+function openShare(file) {
+    const chosen = new Map();
+    const chips = [];
+    const input = h("input", { placeholder: "Add people by name or email", autocomplete: "off", "aria-label": "Search users" });
+    const field = h("div", { class: "share-field" }, input);
+    const dropdown = h("div", { class: "suggest hidden" });
+    const select = h("select", { class: "select", style: "height:46px" },
+        PERMISSION_OPTIONS.filter(([value]) => RANK[value] <= RANK[file.permission])
+            .map(([value, label]) => h("option", { value }, label)));
+    const access = h("div", { class: "access" });
+    let timer;
+    let sequence = 0;
+
+    const redrawChips = () => {
+        field.replaceChildren(...[...chosen.values()].map(user => h("span", { class: "chip" },
+            avatar(user, 24), h("span", {}, user.userName),
+            h("button", { type: "button", "aria-label": `Remove ${user.userName}`, onclick: () => { chosen.delete(user.email); redrawChips(); } }, icon("x")))), input);
+    };
+    const pick = user => {
+        chosen.set(user.email, user);
+        input.value = "";
+        dropdown.classList.add("hidden");
+        redrawChips();
+        input.focus();
+    };
+    const suggest = async () => {
+        const mine = ++sequence;
+        let users;
+        try { users = await api(`/users/search?q=${encodeURIComponent(input.value.trim())}`); } catch { return; }
+        if (mine !== sequence) return;
+        users = users.filter(u => !chosen.has(u.email));
+        dropdown.replaceChildren(...(users.length
+            ? users.map(u => h("button", { class: "suggest-item", type: "button", onmousedown: e => { e.preventDefault(); pick(u); } },
+                avatar(u, 32), h("div", {}, h("b", {}, u.userName), h("small", {}, u.email))))
+            : [h("div", { class: "suggest-empty" }, "No users found")]));
+        dropdown.classList.remove("hidden");
+    };
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(suggest, 150); });
+    input.addEventListener("focus", suggest);
+    input.addEventListener("blur", () => dropdown.classList.add("hidden"));
+    input.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            dropdown.querySelector(".suggest-item")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        } else if (event.key === "Backspace" && !input.value && chosen.size) {
+            chosen.delete([...chosen.keys()].pop());
+            redrawChips();
+        }
+    });
+
+    const loadAccess = async () => {
+        if (file.permission !== "OWNER") {
+            access.replaceChildren(h("p", { class: "muted" }, "You can share this file with up to your own level of access."));
+            return;
+        }
+        const shares = await api(`/files/${file.id}/shares`).catch(() => []);
+        access.replaceChildren(
+            h("h4", {}, shares.length ? "People with access" : "Not shared with anyone yet"),
+            ...shares.map(s => h("div", { class: "list-row" },
+                avatar(s.user, 34),
+                h("div", { class: "meta" }, h("b", {}, s.user.userName), h("small", {}, s.user.email)),
+                h("span", { class: `badge ${s.permission}` }, PERMISSION_OPTIONS.find(o => o[0] === s.permission)?.[1].split(" - ")[0] ?? s.permission),
+                ibtn("x", "Remove access", async () => {
+                    if (await act(() => api(`/files/shares/${s.id}`, { method: "DELETE" }), "Access removed")) { loadAccess(); loadStats(); refreshIfList(); }
+                }, "danger"))));
+    };
+
+    modal({
+        title: `Share "${file.name}"`,
+        className: "share",
+        content: h("div", {},
+            h("div", { class: "share-row" }, h("div", { class: "share-wrap", style: "flex:1" }, field, dropdown), select),
+            access),
+        buttons: [
+            { label: "Done", kind: "ghost" },
+            {
+                label: "Share", kind: "primary", onClick: async () => {
+                    if (!chosen.size) { toast("Choose at least one person", "error"); return false; }
+                    for (const user of [...chosen.values()]) {
+                        const ok = await act(() => api(`/files/${file.id}/share`, {
+                            method: "POST", json: { email: user.email, permission: select.value },
+                        }), `Shared with ${user.userName}`);
+                        if (ok) chosen.delete(user.email);
+                    }
+                    redrawChips();
+                    loadAccess();
+                    loadStats();
+                    refreshIfList();
+                    return false; // keep the dialog open to show who has access
+                },
+            },
+        ],
+    });
+    loadAccess();
+}
+
+const refreshIfList = () => { if (state.view === "files" || state.view === "dashboard") render(); };
+
+// ---------- uploads ----------
+
+async function uploadFiles(list) {
+    for (const file of list) {
+        const ext = file.name.split(".").pop().toLowerCase();
+        if (!ALLOWED.includes(ext)) { toast(`${file.name}: only PDF, DOCX, JPG, JPEG and PNG files are allowed`, "error"); continue; }
+        if (file.size > MAX_BYTES) { toast(`${file.name}: files can be at most ${fmtSize(MAX_BYTES)}`, "error"); continue; }
+        const form = new FormData();
+        form.append("file", file);
+        if (state.view === "files" && state.folderId) form.append("folderId", state.folderId);
+        toast(`Uploading ${file.name}...`);
+        await act(() => api("/files/upload", { method: "POST", form }), `${file.name} uploaded`);
+    }
+    refresh();
+}
+
+// ---------- side panel (storage) ----------
+
+function donut(stats) {
+    const radius = 78;
+    const circumference = 2 * Math.PI * radius;
+    const parts = stats.breakdown.map(b => ({ key: b.key, bytes: b.bytes }));
+    parts.push({ key: "trash", bytes: stats.trashBytes });
+    const total = stats.quotaBytes;
+    let offset = 0;
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 200 200");
+    const ring = (color, start, length) => {
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", 100); c.setAttribute("cy", 100); c.setAttribute("r", radius);
+        c.setAttribute("fill", "none"); c.setAttribute("stroke", color); c.setAttribute("stroke-width", 22);
+        c.setAttribute("stroke-dasharray", `${length} ${circumference - length}`);
+        c.setAttribute("stroke-dashoffset", -start);
+        svg.append(c);
+    };
+    ring("#e4e6f6", 0, circumference);
+    for (const part of parts) {
+        const length = Math.max(part.bytes / total * circumference, part.bytes > 0 ? 3 : 0);
+        if (length > 0) ring(SEGMENT_COLORS[part.key], offset, length);
+        offset += length;
+    }
+    return svg;
+}
+
+function renderSide() {
+    const stats = state.stats;
+    if (!stats) return;
+    const remainingPct = Math.max(0, 100 - stats.usedPercent);
+
+    const rows = [
+        ...stats.breakdown.map(b => [b.key, b.label, b.bytes]),
+        ["trash", "Trash", stats.trashBytes],
+    ];
+
+    sideEl.replaceChildren(
+        h("section", { class: "card" },
+            h("h2", {}, "Storage", h("a", { onclick: () => go("files") }, "View details")),
+            h("div", { class: "donut" }, donut(stats),
+                h("div", { class: "center" }, h("b", {}, fmtSize(stats.remainingBytes)), h("small", {}, "Available"))),
+            h("div", { class: "legend" }, rows.map(([key, label, bytes]) =>
+                h("div", {}, h("i", { style: `background:${SEGMENT_COLORS[key]}` }), h("span", {}, label), h("em", {}, fmtSize(bytes)))))),
+        h("section", { class: "card" },
+            h("div", { class: "avail" }, h("h2", {}, "Available storage"), h("b", {}, `${Math.round(remainingPct)}%`)),
+            h("div", { class: "segbar" },
+                h("i", { style: `flex:${Math.max(stats.usedPercent, 1)};background:var(--aqua)` }),
+                h("i", { style: `flex:${Math.max(remainingPct, 1)};background:#fb8a8a` })),
+            h("p", {}, `${fmtSize(stats.usedBytes)} used of ${fmtSize(stats.quotaBytes)}`),
+            h("div", { class: "stat-row" },
+                h("div", { class: "stat" }, h("b", {}, stats.totalFiles), h("small", {}, "Total files")),
+                h("div", { class: "stat" }, h("b", {}, stats.sharedByMe), h("small", {}, "Shared by me")),
+                h("div", { class: "stat" }, h("b", {}, stats.sharedWithMe), h("small", {}, "Shared with me")),
+                h("div", { class: "stat" }, h("b", {}, stats.trashFiles), h("small", {}, "In trash"))),
+            h("div", { style: "margin-top:16px" },
+                h("button", { class: "btn btn-black", onclick: () => go("trash") }, "Free up space"))));
+
+    document.getElementById("sideStorage").replaceChildren(
+        h("b", {}, `${fmtSize(stats.usedBytes)} used`),
+        h("small", {}, `${Math.round(stats.usedPercent)}% used - ${fmtSize(stats.remainingBytes)} free`),
+        h("div", { class: "bar" }, h("i", { style: `width:${Math.max(stats.usedPercent, 2)}%` })));
+}
+
+async function loadStats() {
+    try {
+        state.stats = await api("/storage");
+        renderSide();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+// ---------- views ----------
+
+const views = { dashboard, files, shared, recent, trash, profile };
+
+async function dashboard() {
+    const [recentFiles, folders] = await Promise.all([api("/files/recent?limit=12"), api("/folders")]);
+    const stats = state.stats || await api("/storage");
+    const root = h("div", {});
+
+    root.append(h("div", { class: "section-title" }, "Overview"),
+        h("div", { class: "cat-grid" }, stats.breakdown.map(b =>
+            h("button", { class: `cat ${b.key}`, onclick: () => { state.kind = b.key; kindEl.value = b.key; go("files", true); } },
+                icon(b.key === "images" ? "image" : b.key === "other" ? "grid" : "file"),
+                h("div", {}, h("h3", {}, b.label), h("small", {}, h("span", {}, `${b.count} ${b.count === 1 ? "file" : "files"}`), h("span", {}, fmtSize(b.bytes))))))));
+
+    root.append(h("div", { class: "section-title" }, "Quick access", h("a", { class: "link", onclick: () => go("recent") }, "See all")));
+    root.append(recentFiles.length
+        ? h("div", { class: "quick" }, recentFiles.slice(0, 4).map(f =>
+            h("button", { class: "qcard", onclick: () => previewFile(f) },
+                h("div", { class: "pic" }, thumbInto(f)),
+                h("div", { class: "cap" }, icon(f.kind === "images" ? "image" : "file"), h("span", {}, f.name)))))
+        : empty("upload", "Upload your first file to see it here"));
+
+    const listing = h("div", { class: "panel" },
+        h("div", { class: "section-title" }, "Recently uploaded"),
+        recentFiles.length ? recentFiles.slice(0, 5).map(f => h("div", { class: "list-row" },
+            fileThumb(f),
+            h("div", { class: "meta" }, h("b", {}, f.name), h("small", {}, timeAgo(f.createdAt))),
+            h("span", { class: "muted" }, fmtSize(f.size)))) : h("div", { class: "muted" }, "Nothing uploaded yet"));
+
+    const manager = h("div", { class: "panel" },
+        h("div", { class: "section-title" }, "File manager",
+            h("button", { class: "ibtn", title: "New folder", onclick: () => createFolder() }, icon("plus"))),
+        folders.length
+            ? h("div", { class: "mini-folders" }, folders.slice(0, 4).map(f =>
+                h("button", { class: "mini-folder", onclick: () => { state.folderId = f.id; go("files", true); } },
+                    icon("folder"), h("b", {}, f.name), h("small", {}, `${f.fileCount} ${f.fileCount === 1 ? "file" : "files"}`))))
+            : h("p", { class: "muted", style: "margin:14px 0" }, "No folders yet. Create one to organise your files."),
+        h("button", { class: "btn btn-ghost", style: "width:100%", onclick: () => go("files") }, "Open file manager"));
+
+    root.append(h("div", { class: "two-col", style: "margin-top:28px" }, listing, manager));
+    return root;
+}
+
+function thumbInto(file) {
+    const holder = h("div", { style: "display:contents" }, icon(file.kind === "images" ? "image" : "file"));
+    if (file.kind === "images" || file.kind === "pdf") {
+        const img = h("img", { src: `/api/files/${file.id}/thumbnail`, alt: "" });
+        img.onload = () => holder.replaceChildren(img);
+    }
+    return holder;
+}
+
+async function createFolder() {
+    const name = await promptDialog({ title: "New folder", label: "Folder name", confirmLabel: "Create" });
+    if (name && await act(() => api("/folders", { method: "POST", json: { name } }), "Folder created")) refresh();
+}
+
+async function files() {
+    const searching = state.q.trim() !== "";
+    const filtering = state.kind !== "";
+    const atRoot = state.folderId == null && !searching && !filtering;
+    const params = new URLSearchParams({ sort: state.sort, dir: state.dir });
+    if (searching) params.set("q", state.q.trim());
+    if (filtering) { params.set("kind", state.kind); params.set("all", "true"); }
+    if (state.folderId != null) params.set("folderId", state.folderId);
+
+    const [list, folders] = await Promise.all([api(`/files?${params}`), api("/folders")]);
+    state.folders = folders;
+    const current = folders.find(f => f.id === state.folderId);
+    if (state.folderId != null && !current) { state.folderId = null; return files(); }
+
+    const root = h("div", {});
+    const crumbs = h("div", { class: "crumbs" },
+        h("button", { onclick: () => { state.folderId = null; clearFilters(); render(); } }, "My Files"),
+        current && ["/", h("span", {}, current.name)],
+        searching && ["/", h("span", {}, `Search: "${state.q.trim()}"`)],
+        filtering && ["/", h("span", {}, kindEl.options[kindEl.selectedIndex].text)]);
+
+    root.append(h("div", { class: "page-head" },
+        h("div", {}, h("h1", {}, current ? current.name : "My Files"), crumbs),
+        h("div", { class: "row" },
+            h("button", { class: "btn btn-ghost", onclick: createFolder }, icon("plus"), "New folder"),
+            h("button", { class: "btn btn-primary", onclick: () => picker.click() }, icon("upload"), "Upload"))));
+
+    const sortSelect = h("select", { class: "select", "aria-label": "Sort by", onchange: e => { state.sort = e.target.value; state.dir = e.target.value === "name" ? "asc" : "desc"; render(); } },
+        [["date", "Sort by date"], ["name", "Sort by name"], ["size", "Sort by size"]].map(([v, l]) => h("option", { value: v, selected: state.sort === v }, l)));
+    root.append(h("div", { class: "toolbar" }, sortSelect,
+        h("button", { class: "btn btn-ghost", style: "height:40px", title: "Reverse order", onclick: () => { state.dir = state.dir === "asc" ? "desc" : "asc"; render(); } },
+            icon("sort"), state.dir === "asc" ? "Ascending" : "Descending"),
+        h("span", { class: "muted" }, `${list.length} file${list.length === 1 ? "" : "s"}`)));
+
+    if (atRoot && folders.length) {
+        root.append(h("div", { class: "folder-grid" }, folders.map(f =>
+            h("div", { class: "folder", tabindex: "0", role: "button", onclick: () => { state.folderId = f.id; render(); },
+                onkeydown: e => { if (e.key === "Enter") { state.folderId = f.id; render(); } } },
+                icon("folder"),
+                h("div", { class: "meta" }, h("b", {}, f.name), h("small", { class: "muted" }, `${f.fileCount} ${f.fileCount === 1 ? "file" : "files"}`)),
+                h("div", { class: "acts", onclick: e => e.stopPropagation() },
+                    ibtn("edit", "Rename folder", () => renameFolder(f)),
+                    ibtn("trash", "Delete folder", () => deleteFolder(f), "danger"))))));
+    }
+
+    if (!list.length) {
+        root.append(empty("folder", searching || filtering ? "No files match your search" : "No files here yet. Upload a file or drop it on this page."));
+        return root;
+    }
+
+    root.append(h("div", { class: "table" },
+        h("div", { class: "tr th" }, h("span", {}, "Name"), h("span", {}, "Type"), h("span", {}, "Size"), h("span", {}, "Uploaded"), h("span", {})),
+        list.map(f => h("div", { class: "tr" },
+            h("div", { class: "name" }, fileThumb(f),
+                h("b", { title: f.name, onclick: () => previewFile(f) }, f.name),
+                f.sharedCount > 0 && h("span", { class: "badge shared-pill" }, "Shared")),
+            h("span", { class: "muted" }, f.type),
+            h("span", {}, fmtSize(f.size)),
+            h("span", {}, fmtDate(f.createdAt)),
+            fileActions(f)))));
+    return root;
+}
+
+async function renameFolder(folder) {
+    const name = await promptDialog({ title: "Rename folder", label: "Folder name", value: folder.name });
+    if (name && name !== folder.name && await act(() => api(`/folders/${folder.id}`, { method: "PATCH", json: { name } }), "Folder renamed")) render();
+}
+
+async function deleteFolder(folder) {
+    const ok = await confirmDialog({
+        title: "Delete folder?",
+        message: `"${folder.name}" will be deleted. Its ${folder.fileCount} file(s) stay in My Files.`,
+        confirmLabel: "Delete folder", danger: true,
+    });
+    if (ok && await act(() => api(`/folders/${folder.id}`, { method: "DELETE" }), "Folder deleted")) render();
+}
+
+async function shared() {
+    const list = await api("/files/shared");
+    const root = h("div", {}, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Shared with me"),
+        h("div", { class: "crumbs" }, "Files other people have shared with you"))));
+    if (!list.length) { root.append(empty("share", "Nothing has been shared with you yet")); return root; }
+
+    root.append(h("div", { class: "table" },
+        h("div", { class: "tr shared th" }, h("span", {}, "Name"), h("span", {}, "Owner"), h("span", {}, "Access"), h("span", {}, "Size"), h("span", {})),
+        list.map(f => h("div", { class: "tr shared" },
+            h("div", { class: "name" }, fileThumb(f), h("b", { title: f.name, onclick: () => previewFile(f) }, f.name)),
+            h("span", { title: f.ownerEmail }, f.ownerName),
+            h("span", {}, h("span", { class: `badge ${f.permission}` }, { VIEW: "View only", DOWNLOAD: "Download", RESHARE: "Re-share" }[f.permission])),
+            h("span", {}, fmtSize(f.size)),
+            h("div", { class: "acts" },
+                ibtn("eye", "Preview", () => previewFile(f)),
+                can(f, "DOWNLOAD") && ibtn("download", "Download", () => downloadFile(f)),
+                can(f, "RESHARE") && ibtn("share", "Share", () => openShare(f)),
+                ibtn("x", "Remove from my list", async () => {
+                    if (await act(() => api(`/files/shares/${f.shareId}`, { method: "DELETE" }), "Removed")) refresh();
+                }, "danger"))))));
+    return root;
+}
+
+async function recent() {
+    const list = await api("/files/recent?limit=24");
+    const root = h("div", {}, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Recent"),
+        h("div", { class: "crumbs" }, "Your latest uploads"))));
+    if (!list.length) { root.append(empty("clock", "Upload a file and it will show up here")); return root; }
+    root.append(h("div", { class: "doc-grid" }, list.map(f =>
+        h("button", { class: "doc", onclick: () => previewFile(f), title: f.name },
+            h("div", { class: "pic" }, thumbInto(f)),
+            h("div", { class: "foot" },
+                h("div", { class: "t" }, icon(f.kind === "images" ? "image" : "file", `k-${f.kind}`), h("span", {}, f.name)),
+                h("small", {}, `Uploaded ${timeAgo(f.createdAt)}`))))));
+    return root;
+}
+
+async function trash() {
+    const list = await api("/files/trash");
+    const root = h("div", {}, h("div", { class: "page-head" },
+        h("div", {}, h("h1", {}, "Trash"), h("div", { class: "crumbs" }, "Deleted files can be restored until you delete them forever")),
+        list.length > 0 && h("button", { class: "btn btn-danger", onclick: async () => {
+            const ok = await confirmDialog({ title: "Empty trash?", message: `${list.length} file(s) will be deleted permanently. This cannot be undone.`, confirmLabel: "Empty trash", danger: true });
+            if (!ok) return;
+            for (const f of list) await act(() => api(`/files/${f.id}/permanent`, { method: "DELETE" }));
+            toast("Trash emptied", "success");
+            refresh();
+        } }, icon("trash"), "Empty trash")));
+    if (!list.length) { root.append(empty("trash", "Trash is empty")); return root; }
+
+    root.append(h("div", { class: "table" },
+        h("div", { class: "tr trash th" }, h("span", {}, "Name"), h("span", {}, "Size"), h("span", {}, "Deleted"), h("span", {})),
+        list.map(f => h("div", { class: "tr trash" },
+            h("div", { class: "name" }, fileThumb(f), h("b", { title: f.name }, f.name)),
+            h("span", {}, fmtSize(f.size)),
+            h("span", {}, fmtDate(f.deletedAt)),
+            h("div", { class: "acts" },
+                ibtn("restore", "Restore", async () => { if (await act(() => api(`/files/${f.id}/restore`, { method: "POST" }), "File restored")) refresh(); }),
+                ibtn("trash", "Delete forever", async () => {
+                    const ok = await confirmDialog({ title: "Delete forever?", message: `"${f.name}" will be deleted permanently. This cannot be undone.`, confirmLabel: "Delete forever", danger: true });
+                    if (ok && await act(() => api(`/files/${f.id}/permanent`, { method: "DELETE" }), "Deleted permanently")) refresh();
+                }, "danger"))))));
+    return root;
+}
+
+async function profile() {
+    const [me, activity] = await Promise.all([api("/profile"), api("/activity")]);
+    state.profile = me;
+    renderHeader();
+
+    const photo = h("input", { type: "file", accept: ".jpg,.jpeg,.png", hidden: true, onchange: async e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const form = new FormData();
+        form.append("file", file);
+        if (await act(() => api("/profile/avatar", { method: "POST", form }), "Profile photo updated")) {
+            state.avatarV = Date.now();
+            render();
+        }
+        e.target.value = "";
+    } });
+    const nameInput = h("input", { class: "input", value: me.userName, maxlength: "50" });
+    const current = h("input", { class: "input", type: "password", autocomplete: "current-password" });
+    const next = h("input", { class: "input", type: "password", autocomplete: "new-password" });
+
+    const root = h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Profile")));
+    root.append(h("div", { class: "panel" },
+        h("div", { class: "profile-head" }, avatar({ ...me, userName: me.userName }, 110),
+            h("div", {}, h("h2", { style: "font-weight:600" }, me.userName), h("p", { class: "muted" }, me.email),
+                h("p", { class: "muted" }, `Member since ${fmtDate(me.createdAt)}`),
+                h("button", { class: "btn btn-ghost", style: "margin-top:12px", onclick: () => photo.click() }, icon("camera"), "Change photo"), photo)),
+        h("div", { class: "form-grid" },
+            h("div", {}, h("div", { class: "field" }, h("label", {}, "Username"), nameInput),
+                h("div", { class: "field" }, h("label", {}, "Email"), h("input", { class: "input", value: me.email, readonly: true })),
+                h("button", { class: "btn btn-primary", onclick: async () => {
+                    if (await act(() => api("/profile", { method: "PUT", json: { userName: nameInput.value } }), "Profile updated")) render();
+                } }, "Save changes")),
+            h("div", {}, h("div", { class: "field" }, h("label", {}, "Current password"), current),
+                h("div", { class: "field" }, h("label", {}, "New password"), next),
+                h("button", { class: "btn btn-ghost", onclick: async () => {
+                    if (await act(() => api("/profile/password", { method: "PUT", json: { currentPassword: current.value, newPassword: next.value } }), "Password updated")) {
+                        current.value = ""; next.value = "";
+                    }
+                } }, "Update password")))));
+
+    root.append(h("div", { class: "section-title", id: "activity" }, "Activity history"),
+        h("div", { class: "panel" }, activity.length
+            ? activity.map(a => h("div", { class: "act-row" },
+                h("span", {}, h("span", { class: `pill ${a.action}` }, a.action.replace("_", " "))),
+                h("span", { class: "ellip", title: a.fileName }, a.fileName),
+                h("span", { class: "ellip muted detail" }, a.details || ""),
+                h("span", { class: "muted" }, timeAgo(a.createdAt))))
+            : h("div", { class: "muted" }, "No activity yet")));
+    return root;
+}
+
+// ---------- shell ----------
+
+function renderHeader() {
+    const me = state.profile;
+    if (!me) return;
+    document.getElementById("userChip").replaceChildren(avatar(me, 44), h("div", {}, h("b", {}, me.userName), h("small", {}, me.email)));
+}
+
+function renderNav() {
+    document.getElementById("nav").replaceChildren(...NAV.map(([key, label, iconName]) =>
+        h("button", { class: `tile ${state.view === key ? "active" : ""}`, onclick: () => { state.folderId = null; clearFilters(); go(key); } },
+            h("span", { class: "box" }, icon(iconName)), label)));
+}
+
+function clearFilters() {
+    state.q = ""; state.kind = "";
+    searchEl.value = ""; kindEl.value = "";
+}
+
+function go(view, keepFilters = false) {
+    if (!keepFilters && view !== "files") clearFilters();
+    state.view = view;
+    history.replaceState(null, "", `#${view}`);
+    renderNav();
+    render();
+}
+
+async function render() {
+    const token = ++renderToken;
+    renderNav();
+    viewEl.replaceChildren(h("div", { class: "loading" }, "Loading..."));
+    try {
+        const node = await views[state.view]();
+        if (token === renderToken) viewEl.replaceChildren(node);
+    } catch (error) {
+        if (token === renderToken) viewEl.replaceChildren(empty("file", error.message));
+    }
+}
+
+function refresh() {
+    loadStats();
+    render();
+}
+
+const picker = document.getElementById("picker");
+picker.addEventListener("change", () => { uploadFiles([...picker.files]); picker.value = ""; });
+document.getElementById("uploadBtn").addEventListener("click", () => picker.click());
+document.getElementById("userChip").addEventListener("click", () => go("profile"));
+document.getElementById("bell").addEventListener("click", async () => {
+    go("profile");
+    setTimeout(() => document.getElementById("activity")?.scrollIntoView({ behavior: "smooth" }), 400);
+});
+
+let searchTimer;
+searchEl.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+        state.q = searchEl.value;
+        if (state.view !== "files") { state.view = "files"; history.replaceState(null, "", "#files"); }
+        state.folderId = null;
+        render();
+    }, 250);
+});
+kindEl.addEventListener("change", () => {
+    state.kind = kindEl.value;
+    state.folderId = null;
+    state.view = "files";
+    render();
+});
+
+document.getElementById("logout").addEventListener("click", async event => {
+    event.preventDefault();
+    try { await api("/auth/logout", { method: "POST" }); } finally { window.location.href = "/index.html"; }
+});
+
+// drag and drop upload
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; viewEl.classList.add("dropping"); } });
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; viewEl.classList.remove("dropping"); } });
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => {
+    e.preventDefault();
+    dragDepth = 0;
+    viewEl.classList.remove("dropping");
+    if (e.dataTransfer?.files.length) uploadFiles([...e.dataTransfer.files]);
+});
+
+(async function start() {
+    try {
+        state.profile = await api("/profile");
+    } catch {
+        return;
+    }
+    renderHeader();
+    const fromHash = location.hash.slice(1);
+    if (views[fromHash]) state.view = fromHash;
+    await loadStats();
+    render();
+})();

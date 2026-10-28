@@ -1,546 +1,59 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>Dashboard | CloudVault</title>
-
-    <link rel="stylesheet"
-          href="style.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | MiniDrive</title>
+    <link rel="stylesheet" href="dashboard.css">
 </head>
-
 <body>
+<div class="app">
 
-<!-- ================================
-     DASHBOARD
-================================= -->
+    <header class="topbar">
+        <a class="logo" href="dashboard.html"><b>M</b> MINIDRIVE</a>
 
-<div class="dashboard">
+        <label class="search">
+            <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input type="search" id="search" placeholder="Search files by name..." autocomplete="off">
+        </label>
 
+        <select class="filter" id="kindFilter" aria-label="Filter by type">
+            <option value="">All file types</option>
+            <option value="images">Images</option>
+            <option value="pdf">PDFs</option>
+            <option value="word">Word documents</option>
+        </select>
 
-    <!-- SIDEBAR -->
+        <span class="spacer"></span>
+
+        <button class="bell" id="bell" title="Activity history">
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1 1 12 0v6l2 2H4zM10 21h4"/></svg>
+        </button>
+        <button class="user-chip" id="userChip"></button>
+    </header>
 
     <aside class="sidebar">
+        <nav class="nav" id="nav"></nav>
 
-        <a href="index.html"
-           class="dashboard-logo">
+        <div class="side-storage" id="sideStorage"></div>
 
-            ☁ Cloud<span>Vault</span>
-
+        <button class="btn btn-primary" id="uploadBtn">
+            <svg class="i" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4"/></svg>
+            Upload file
+        </button>
+        <a href="index.html" class="logout" id="logout">
+            <svg class="i" viewBox="0 0 24 24"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/></svg>
+            Log out
         </a>
-
-
-        <!-- Navigation -->
-
-        <nav class="dashboard-nav">
-
-            <a href="#overview"
-               class="active">
-
-                <span>⌂</span>
-                Overview
-
-            </a>
-
-            <a href="#files">
-
-                <span>📁</span>
-                My Files
-
-            </a>
-
-            <a href="#shared">
-
-                <span>↗</span>
-                Shared
-
-            </a>
-
-            <a href="#recent">
-
-                <span>🕘</span>
-                Recent
-
-            </a>
-
-            <a href="#settings">
-
-                <span>⚙</span>
-                Settings
-
-            </a>
-
-        </nav>
-
-
-        <!-- Storage -->
-
-        <div class="storage-box">
-
-            <div class="storage-icon">
-                ☁
-            </div>
-
-            <h4>
-                Storage
-            </h4>
-
-            <p>
-                4.2 GB of 10 GB used
-            </p>
-
-            <div class="storage-bar">
-
-                <span></span>
-
-            </div>
-
-            <small>
-                58% available
-            </small>
-
-        </div>
-
-
-        <!-- Logout -->
-
-        <a href="index.html"
-           class="logout-button">
-
-            ← Logout
-
-        </a>
-
     </aside>
 
-
-
-    <!-- ================================
-         MAIN CONTENT
-    ================================= -->
-
-    <main class="dashboard-main">
-
-
-        <!-- TOP BAR -->
-
-        <header class="dashboard-header">
-
-            <div>
-
-                <p class="dashboard-label">
-                    CLOUD STORAGE
-                </p>
-
-                <h1>
-                    Welcome back 👋
-                </h1>
-
-                <p class="dashboard-subtitle">
-                    Manage your files from one place.
-                </p>
-
-            </div>
-
-
-            <div class="profile">
-
-                <div class="profile-avatar">
-                    D
-                </div>
-
-                <div>
-
-                    <b>
-                        Deepika
-                    </b>
-
-                    <small>
-                        Personal Account
-                    </small>
-
-                </div>
-
-            </div>
-
-        </header>
-
-
-
-        <!-- ================================
-             STAT CARDS
-        ================================= -->
-
-        <section class="dashboard-stats"
-                 id="overview">
-
-
-            <div class="dashboard-stat-card">
-
-                <div class="stat-icon">
-                    📁
-                </div>
-
-                <div>
-
-                    <p>
-                        Total Files
-                    </p>
-
-                    <h2>
-                        128
-                    </h2>
-
-                </div>
-
-            </div>
-
-
-            <div class="dashboard-stat-card">
-
-                <div class="stat-icon">
-                    ☁
-                </div>
-
-                <div>
-
-                    <p>
-                        Storage Used
-                    </p>
-
-                    <h2>
-                        4.2 GB
-                    </h2>
-
-                </div>
-
-            </div>
-
-
-            <div class="dashboard-stat-card">
-
-                <div class="stat-icon">
-                    ↗
-                </div>
-
-                <div>
-
-                    <p>
-                        Shared Files
-                    </p>
-
-                    <h2>
-                        24
-                    </h2>
-
-                </div>
-
-            </div>
-
-
-            <div class="dashboard-stat-card">
-
-                <div class="stat-icon">
-                    📊
-                </div>
-
-                <div>
-
-                    <p>
-                        Storage Left
-                    </p>
-
-                    <h2>
-                        5.8 GB
-                    </h2>
-
-                </div>
-
-            </div>
-
-        </section>
-
-
-
-        <!-- ================================
-             QUICK ACTIONS
-        ================================= -->
-
-        <section class="quick-actions">
-
-            <div class="dashboard-section-title">
-
-                <div>
-
-                    <p class="dashboard-label">
-                        QUICK ACTIONS
-                    </p>
-
-                    <h2>
-                        Manage Your Files
-                    </h2>
-
-                </div>
-
-                <label for="fileUpload" class="upload-button">
-                    + Upload File
-                </label>
-
-                <input
-                        type="file"
-                        id="fileUpload"
-                        hidden
-                >
-
-            </div>
-
-
-            <div class="action-grid">
-
-
-                <div class="action-card">
-
-                    <div class="action-icon">
-                        ↑
-                    </div>
-
-                    <h3>
-                        Upload Files
-                    </h3>
-
-                    <p>
-                        Add new files to your
-                        cloud storage.
-                    </p>
-
-                </div>
-
-
-                <div class="action-card" id="createFolder">
-
-                    <div class="action-icon">
-                        📁
-                    </div>
-
-                    <h3>
-                        Create Folder
-                    </h3>
-
-                    <p>
-                        Organize your files into
-                        custom folders.
-                    </p>
-
-                </div>
-
-
-                <div class="action-card">
-
-                    <div class="action-icon">
-                        ↗
-                    </div>
-
-                    <h3>
-                        Share Files
-                    </h3>
-
-                    <p>
-                        Share selected files
-                        with others.
-                    </p>
-
-                </div>
-
-            </div>
-
-        </section>
-
-        <!-- FOLDERS -->
-
-        <section class="folders-section">
-
-            <div class="dashboard-section-title">
-
-                <div>
-                    <p class="dashboard-label">
-                        YOUR FOLDERS
-                    </p>
-
-                    <h2>
-                        My Folders
-                    </h2>
-                </div>
-
-            </div>
-
-            <div class="folder-grid" id="folderGrid">
-
-                <div class="folder-card">
-                    <div class="folder-icon">📁</div>
-
-                    <div>
-                        <h3>College Projects</h3>
-                        <p>12 files</p>
-                    </div>
-                </div>
-
-                <div class="folder-card">
-                    <div class="folder-icon">📁</div>
-
-                    <div>
-                        <h3>Documents</h3>
-                        <p>8 files</p>
-                    </div>
-                </div>
-
-            </div>
-
-        </section>
-
-
-
-        <!-- ================================
-             RECENT FILES
-        ================================= -->
-
-        <section class="recent-files"
-                 id="recent">
-
-            <div class="dashboard-section-title">
-
-                <div>
-
-                    <p class="dashboard-label">
-                        RECENT ACTIVITY
-                    </p>
-
-                    <h2>
-                        Recent Files
-                    </h2>
-
-                    <div class="file-search">
-                        <input
-                                type="text"
-                                id="fileSearch"
-                                placeholder="🔍 Search files..."
-                        >
-                    </div>
-
-                </div>
-
-                <a href="#files"
-                   class="view-all">
-                    View All →
-                </a>
-
-            </div>
-
-
-            <div class="file-table">
-
-
-                <div class="file-row file-header">
-
-                        <span>
-                            File
-                        </span>
-
-                    <span>
-                            Type
-                        </span>
-
-                    <span>
-                            Size
-                        </span>
-
-                    <span>
-                            Modified
-                        </span>
-
-                </div>
-
-
-
-                <div class="file-row">
-
-                        <span class="file-name">
-                            📄 Project_Report.pdf
-                        </span>
-
-                    <span>
-                            PDF
-                        </span>
-
-                    <span>
-                            2.4 MB
-                        </span>
-
-                    <span>
-                            Today
-                        </span>
-
-                </div>
-
-
-                <div class="file-row">
-
-                        <span class="file-name">
-                            🖼 SIH_Prototype.png
-                        </span>
-
-                    <span>
-                            Image
-                        </span>
-
-                    <span>
-                            1.8 MB
-                        </span>
-
-                    <span>
-                            Yesterday
-                        </span>
-
-                </div>
-
-
-                <div class="file-row">
-
-                        <span class="file-name">
-                            📊 Project_Data.xlsx
-                        </span>
-
-                    <span>
-                            Excel
-                        </span>
-
-                    <span>
-                            856 KB
-                        </span>
-
-                    <span>
-                            2 days ago
-                        </span>
-
-                </div>
-                <div id="uploadedFiles"></div>
-
-
-            </div>
-
-        </section>
-
-
-    </main>
-
+    <main id="view"></main>
+    <aside id="side"></aside>
 </div>
 
+<input type="file" id="picker" multiple hidden accept=".pdf,.docx,.jpg,.jpeg,.png">
+<div id="toasts"></div>
 
-<script src="script.js"></script>
-
+<script type="module" src="js/app.js"></script>
 </body>
-
 </html>

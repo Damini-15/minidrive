@@ -22,6 +22,10 @@ public class FileShare {
     @Column(name = "permission", nullable = false)
     private String permission;
 
+    @ManyToOne
+    @JoinColumn(name = "shared_by")
+    private User sharedBy;
+
     @Column(name = "created_at")
     private Date createdAt;
 
@@ -68,5 +72,13 @@ public class FileShare {
 
     public void setCreatedAt(Date createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public User getSharedBy() {
+        return sharedBy;
+    }
+
+    public void setSharedBy(User sharedBy) {
+        this.sharedBy = sharedBy;
     }
 }
