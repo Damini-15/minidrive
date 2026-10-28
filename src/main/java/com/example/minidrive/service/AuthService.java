@@ -2,7 +2,9 @@ package com.example.minidrive.service;
 
 import com.example.minidrive.dto.RegisterRequest;
 import com.example.minidrive.entity.User;
+import com.example.minidrive.exception.ApiException;
 import com.example.minidrive.repository.UserRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -31,14 +33,23 @@ public class AuthService {
 
     public User register(RegisterRequest request) {
 
+        if (request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+
+        if (request.getPassword() == null || request.getPassword().length() < 6) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Password must be at least 6 characters");
+        }
+
+
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email already registered");
+            throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
         }
 
         if (request.getUserName() != null &&
                 userRepository.existsByUserName(request.getUserName())) {
 
-            throw new RuntimeException("Username already exists");
+            throw new ApiException(HttpStatus.CONFLICT, "Username already exists");
         }
 
         User user = new User();

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Account | CloudVault</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main class="login-page">
+
+    <section class="login-info">
+        <a href="index.html" class="login-logo">
+            ☁ Cloud<span>Vault</span>
+        </a>
+
+        <div class="login-info-content">
+            <p class="login-label">SECURE CLOUD STORAGE</p>
+            <h1>Start storing<span> your files.</span></h1>
+            <p>Create a free account to upload, organize and share your files from one simple cloud workspace.</p>
+        </div>
+    </section>
+
+    <section class="login-form-section">
+        <div class="login-card">
+
+            <div class="login-card-header">
+                <div class="login-icon">☁</div>
+                <h2>Create Account</h2>
+                <p>Join CloudVault in a few seconds</p>
+            </div>
+
+            <form id="registerForm">
+
+                <div class="form-group">
+                    <label for="userName">Username</label>
+                    <input type="text" id="userName" placeholder="Choose a username" minlength="2" maxlength="50" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" placeholder="Enter your email" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" placeholder="At least 6 characters" minlength="6" required>
+                </div>
+
+                <p id="message" role="alert" style="min-height:22px;margin-bottom:10px;font-size:14px"></p>
+
+                <button type="submit" class="login-button">Create Account →</button>
+            </form>
+
+            <p class="register-text">
+                Already have an account?
+                <a href="login.html">Login</a>
+            </p>
+
+        </div>
+    </section>
+
+</main>
+
+<script>
+    const form = document.getElementById("registerForm");
+    const message = document.getElementById("message");
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        message.style.color = "#6675f4";
+        message.textContent = "Creating your account...";
+
+        try {
+            const response = await fetch("/api/auth/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    userName: document.getElementById("userName").value.trim(),
+                    email: document.getElementById("email").value.trim(),
+                    password: document.getElementById("password").value
+                })
+            });
+
+            if (response.ok) {
+                message.style.color = "green";
+                message.textContent = "Account created! Redirecting to login...";
+                setTimeout(() => { window.location.href = "login.html"; }, 1000);
+                return;
+            }
+
+            let error = "Registration failed";
+            try { error = (await response.json()).error || error; } catch (ignored) {}
+            message.style.color = "#d6455d";
+            message.textContent = error;
+        } catch (error) {
+            message.style.color = "#d6455d";
+            message.textContent = "Could not reach the server.";
+        }
+    });
+</script>
+
+</body>
+</html>
