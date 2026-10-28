@@ -175,14 +175,14 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .list-row small, .muted { color: var(--muted); font-size: 12px; }
 
 .table { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px 20px; overflow-x: auto; }
-.tr { display: grid; grid-template-columns: minmax(200px, 3fr) 70px 90px 130px auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); min-width: 640px; }
+.tr { min-width: 700px; display: grid; grid-template-columns: minmax(200px, 3fr) 70px 90px 120px 200px; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .tr:last-child { border: 0; }
 .tr.th { color: var(--muted); font-size: 12px; font-weight: 500; padding: 14px 0 10px; }
 .tr .name { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .tr .name b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .tr .name b:hover { color: var(--primary); }
-.tr.shared { grid-template-columns: minmax(200px, 3fr) 120px 110px 90px auto; }
-.tr.trash { grid-template-columns: minmax(200px, 3fr) 90px 130px auto; min-width: 560px; }
+.tr.shared { min-width: 680px; grid-template-columns: minmax(200px, 3fr) 120px 110px 90px 160px; }
+.tr.trash { grid-template-columns: minmax(200px, 3fr) 90px 130px 100px; min-width: 560px; }
 .acts { display: flex; gap: 2px; justify-content: flex-end; }
 .ibtn { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
 .ibtn:hover { background: var(--primary-soft); color: var(--primary); }
