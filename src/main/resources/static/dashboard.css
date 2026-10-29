@@ -283,6 +283,8 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 
 .share-wrap { position: relative; }
 .share-row { display: flex; gap: 10px; align-items: flex-start; }
+.share-row .share-wrap { min-width: 0; }
+.share-row select { flex: 0 1 46%; min-width: 0; }
 .share-field { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 46px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .share-field input { flex: 1; min-width: 120px; border: 0; outline: 0; height: 34px; background: none; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--lavender); font-size: 13px; }
