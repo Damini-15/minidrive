@@ -49,6 +49,17 @@ public class File {
     @Column(name = "deleted_at")
     private Date deletedAt;
 
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    public String getContentHash() {
+        return contentHash;
+    }
+
+    public void setContentHash(String contentHash) {
+        this.contentHash = contentHash;
+    }
+
 
     @PrePersist
     public void onCreation() {

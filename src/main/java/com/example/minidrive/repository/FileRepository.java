@@ -9,6 +9,8 @@ public interface FileRepository extends JpaRepository<File, Long> {
 
     List<File> findByUserIdAndIsDeletedFalse(Long userId);
 
+    java.util.Optional<File> findFirstByUserIdAndContentHashAndIsDeletedFalse(Long userId, String contentHash);
+
     List<File> findByUserIdAndIsDeletedTrue(Long userId);
 
     List<File> findByUserId(Long userId);

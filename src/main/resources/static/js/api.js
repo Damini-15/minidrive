@@ -17,7 +17,9 @@ export async function api(path, { method = "GET", json, form, blob = false } = {
             window.location.href = "/login.html";
             throw new Error("Please sign in again");
         }
-        throw new Error(message);
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
     }
 
     if (blob) return response.blob();

@@ -39,8 +39,9 @@ public class FileController {
     public FileDto upload(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "folderId", required = false) Long folderId,
+            @RequestParam(value = "allowDuplicate", defaultValue = "false") boolean allowDuplicate,
             Authentication authentication) throws IOException {
-        return fileService.upload(file, authentication.getName(), folderId);
+        return fileService.upload(file, authentication.getName(), folderId, allowDuplicate);
     }
 
     @GetMapping

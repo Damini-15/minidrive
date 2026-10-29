@@ -265,7 +265,16 @@ async function uploadFiles(list) {
         form.append("file", file);
         if (state.view === "files" && state.folderId) form.append("folderId", state.folderId);
         toast(`Uploading ${file.name}...`);
-        await act(() => api("/files/upload", { method: "POST", form }), `${file.name} uploaded`);
+        try {
+            await api("/files/upload", { method: "POST", form });
+            toast(`${file.name} uploaded`, "success");
+        } catch (e) {
+            if (e.status !== 409) { toast(e.message, "error"); continue; }
+            const again = await confirmDialog({ title: "Duplicate file", message: `${e.message}. Upload it anyway?`, confirmLabel: "Upload anyway" });
+            if (!again) continue;
+            form.append("allowDuplicate", "true");
+            await act(() => api("/files/upload", { method: "POST", form }), `${file.name} uploaded`);
+        }
     }
     refresh();
 }

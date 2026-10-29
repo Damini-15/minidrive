@@ -142,6 +142,10 @@ public class FileService {
     // ---------- upload ----------
 
     public FileDto upload(MultipartFile multipart, String email, Long folderId) throws IOException {
+        return upload(multipart, email, folderId, false);
+    }
+
+    public FileDto upload(MultipartFile multipart, String email, Long folderId, boolean allowDuplicate) throws IOException {
         User user = user(email);
 
         if (multipart == null || multipart.isEmpty()) {
@@ -172,9 +176,19 @@ public class FileService {
                     "Storage quota exceeded. Free up space by emptying the trash");
         }
 
+        String hash = sha256(multipart.getBytes());
+        if (!allowDuplicate) {
+            var existing = fileRepository.findFirstByUserIdAndContentHashAndIsDeletedFalse(user.getId(), hash);
+            if (existing.isPresent()) {
+                throw new ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                        "'" + name + "' has the same content as '" + existing.get().getFileName() + "', which you already uploaded");
+            }
+        }
+
         Folder folder = folderId == null ? null : ownedFolder(folderId, user);
 
         File file = new File();
+        file.setContentHash(hash);
         file.setUser(user);
         file.setFolder(folder);
         file.setFileName(name);
@@ -186,6 +200,15 @@ public class FileService {
 
         activityService.log(user, "UPLOAD", name, null);
         return dto(file, Permission.OWNER, 0, null);
+    }
+
+    private static String sha256(byte[] data) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(data);
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private String cleanName(String original) {
