@@ -61,6 +61,9 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.disable())
 
+                // the PDF preview is shown in an iframe on our own page
+                .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+
                 .securityContext(context -> context
                         .securityContextRepository(securityContextRepository)
                         .requireExplicitSave(true)
