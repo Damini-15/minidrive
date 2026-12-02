@@ -650,10 +650,13 @@ async function recent() {
     return root;
 }
 
+/** Whole days until a trashed file is deleted automatically. */
+const daysLeft = f => Math.max(0, Math.ceil((new Date(f.purgeAt) - Date.now()) / 86400000));
+
 async function trash() {
     const list = await api("/files/trash");
     const root = h("div", {}, h("div", { class: "page-head" },
-        h("div", {}, h("h1", {}, "Trash"), h("div", { class: "crumbs" }, "Deleted files can be restored until you delete them forever")),
+        h("div", {}, h("h1", {}, "Trash"), h("div", { class: "crumbs" }, "Deleted files are kept for 30 days, then removed automatically. You can restore them until then.")),
         list.length > 0 && h("button", { class: "btn btn-danger", onclick: async () => {
             const ok = await confirmDialog({ title: "Empty trash?", message: `${list.length} file(s) will be deleted permanently. This cannot be undone.`, confirmLabel: "Empty trash", danger: true });
             if (!ok) return;
@@ -668,7 +671,7 @@ async function trash() {
         list.map(f => h("div", { class: "tr trash" },
             h("div", { class: "name" }, fileThumb(f), h("b", { title: f.name }, f.name)),
             h("span", {}, fmtSize(f.size)),
-            h("span", {}, fmtDate(f.deletedAt)),
+            h("span", {}, fmtDate(f.deletedAt), h("small", { class: `days-left ${daysLeft(f) <= 3 ? "soon" : ""}` }, `${daysLeft(f)} day${daysLeft(f) === 1 ? "" : "s"} left`)),
             h("div", { class: "acts" },
                 ibtn("restore", "Restore", async () => { if (await act(() => api(`/files/${f.id}/restore`, { method: "POST" }), "File restored")) refresh(); }),
                 ibtn("trash", "Delete forever", async () => {

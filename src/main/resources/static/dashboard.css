@@ -353,3 +353,6 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .crop-canvas.grabbing { cursor: grabbing; }
 .crop-controls { display: flex; align-items: center; gap: 12px; width: 280px; }
 .crop-zoom { flex: 1; accent-color: var(--primary); }
+
+.days-left { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.days-left.soon { color: var(--danger); font-weight: 600; }
