@@ -36,6 +36,9 @@ public class FileService {
     private final ThumbnailService thumbnailService;
     private final StorageService storageService;
 
+    @Value("${app.trash.retention-days:30}")
+    private int trashRetentionDays;
+
     @Value("${app.upload.max-bytes}")
     private long maxUploadBytes;
 
@@ -124,6 +127,8 @@ public class FileService {
                 file.getFileSize(),
                 file.getCreatedAt() == null ? null : file.getCreatedAt().toInstant().toString(),
                 file.getDeletedAt() == null ? null : file.getDeletedAt().toInstant().toString(),
+                file.getDeletedAt() == null ? null
+                        : file.getDeletedAt().toInstant().plus(java.time.Duration.ofDays(trashRetentionDays)).toString(),
                 file.getFolder() == null ? null : file.getFolder().getId(),
                 displayName(owner),
                 owner.getEmail(),
@@ -412,5 +417,30 @@ public class FileService {
         s3Service.deleteFile(file.getFilePath());
         fileRepository.delete(file);
         activityService.log(user, "DELETE", file.getFileName(), "deleted permanently");
+    }
+
+    /**
+     * Permanently removes every file that has been in the trash longer than the retention period.
+     * One failing file (for example an S3 error) never stops the rest from being purged.
+     *
+     * @return how many files were removed
+     */
+    public int purgeExpiredTrash() {
+        Date cutoff = Date.from(java.time.Instant.now().minus(java.time.Duration.ofDays(trashRetentionDays)));
+        int removed = 0;
+        for (File file : fileRepository.findByIsDeletedTrueAndDeletedAtBefore(cutoff)) {
+            try {
+                fileShareRepository.deleteAll(fileShareRepository.findByFileId(file.getId()));
+                s3Service.deleteFile(file.getFilePath());
+                fileRepository.delete(file);
+                activityService.log(file.getUser(), "DELETE", file.getFileName(),
+                        "auto-deleted after " + trashRetentionDays + " days in trash");
+                removed++;
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(FileService.class)
+                        .warn("Could not purge trashed file {}: {}", file.getId(), e.getMessage());
+            }
+        }
+        return removed;
     }
 }

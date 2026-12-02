@@ -16,6 +16,7 @@ public final class Dtos {
             Long size,
             String createdAt,
             String deletedAt,
+            String purgeAt,
             Long folderId,
             String ownerName,
             String ownerEmail,
