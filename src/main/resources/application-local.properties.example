@@ -1,0 +1,3 @@
+# Copy this file to application-local.properties and fill in your own values.
+# application-local.properties is git-ignored. Alternatively set the DB_PASSWORD environment variable.
+spring.datasource.password=your_mysql_password
