@@ -12,6 +12,7 @@ const NAV = [
     ["trash", "Trash", "trash"],
     ["profile", "Profile", "user"],
 ];
+const PERMISSION_LABEL = { VIEW: "View only", DOWNLOAD: "Download", RESHARE: "Re-share" };
 const SEGMENT_COLORS = {
     images: "#ffb26b", pdf: "#5bd0e8", word: "#7c8cfa", other: "#b8c4ff", trash: "#fb8a8a",
 };
@@ -27,6 +28,7 @@ const state = {
     profile: null,
     stats: null,
     avatarV: Date.now(),
+    sharedTab: "with",
 };
 let renderToken = 0;
 
@@ -252,7 +254,99 @@ function openShare(file) {
     loadAccess();
 }
 
-const refreshIfList = () => { if (state.view === "files" || state.view === "dashboard") render(); };
+const refreshIfList = () => { if (["files", "dashboard", "shared"].includes(state.view)) render(); };
+
+// ---------- profile photo cropper ----------
+
+/** Lets the user drag and zoom a photo inside a circle. Resolves to a JPEG Blob, or null if cancelled. */
+function cropPhoto(file) {
+    return new Promise(resolve => {
+        const SIZE = 280;       // on-screen crop area
+        const OUT = 400;        // exported pixels
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onerror = () => { URL.revokeObjectURL(url); toast("That image could not be read", "error"); resolve(null); };
+        img.onload = () => {
+            const base = Math.max(SIZE / img.width, SIZE / img.height); // smallest scale that still covers the circle
+            let zoom = 1, x = 0, y = 0;                                 // x,y = image centre offset from crop centre
+            const canvas = h("canvas", { width: SIZE, height: SIZE, class: "crop-canvas" });
+            const ctx = canvas.getContext("2d");
+
+            const clamp = () => {
+                const w = img.width * base * zoom, hgt = img.height * base * zoom;
+                x = Math.min((w - SIZE) / 2, Math.max(-(w - SIZE) / 2, x));
+                y = Math.min((hgt - SIZE) / 2, Math.max(-(hgt - SIZE) / 2, y));
+            };
+            const paint = (target, size) => {
+                const k = size / SIZE, w = img.width * base * zoom * k, hgt = img.height * base * zoom * k;
+                target.drawImage(img, size / 2 + x * k - w / 2, size / 2 + y * k - hgt / 2, w, hgt);
+            };
+            const draw = () => {
+                clamp();
+                ctx.clearRect(0, 0, SIZE, SIZE);
+                paint(ctx, SIZE);
+                // darken everything outside the circle
+                ctx.save();
+                ctx.fillStyle = "rgba(20, 20, 40, .55)";
+                ctx.beginPath();
+                ctx.rect(0, 0, SIZE, SIZE);
+                ctx.arc(SIZE / 2, SIZE / 2, SIZE / 2 - 2, 0, Math.PI * 2, true);
+                ctx.fill("evenodd");
+                ctx.restore();
+                ctx.strokeStyle = "#fff";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(SIZE / 2, SIZE / 2, SIZE / 2 - 2, 0, Math.PI * 2);
+                ctx.stroke();
+            };
+
+            let drag = null;
+            canvas.addEventListener("pointerdown", e => { drag = { px: e.clientX, py: e.clientY, x, y }; canvas.setPointerCapture(e.pointerId); canvas.classList.add("grabbing"); });
+            canvas.addEventListener("pointermove", e => { if (drag) { x = drag.x + e.clientX - drag.px; y = drag.y + e.clientY - drag.py; draw(); } });
+            const stop = () => { drag = null; canvas.classList.remove("grabbing"); };
+            canvas.addEventListener("pointerup", stop);
+            canvas.addEventListener("pointercancel", stop);
+
+            const slider = h("input", { type: "range", min: "1", max: "4", step: "0.01", value: "1", "aria-label": "Zoom", class: "crop-zoom" });
+            slider.addEventListener("input", () => { zoom = Number(slider.value); draw(); });
+            canvas.addEventListener("wheel", e => {
+                e.preventDefault();
+                zoom = Math.min(4, Math.max(1, zoom - e.deltaY * 0.002));
+                slider.value = zoom;
+                draw();
+            }, { passive: false });
+
+            draw();
+            let done = false;
+            const finish = value => { if (!done) { done = true; URL.revokeObjectURL(url); resolve(value); } };
+
+            modal({
+                title: "Adjust your photo",
+                className: "crop",
+                content: h("div", { class: "crop-body" },
+                    canvas,
+                    h("div", { class: "crop-controls" }, h("small", {}, "−"), slider, h("small", {}, "+")),
+                    h("p", { class: "muted" }, "Drag to reposition, use the slider or scroll to zoom.")),
+                buttons: [
+                    { label: "Cancel", kind: "ghost", onClick: () => finish(null) },
+                    {
+                        label: "Save photo", kind: "primary", onClick: async () => {
+                            const out = document.createElement("canvas");
+                            out.width = out.height = OUT;
+                            const octx = out.getContext("2d");
+                            octx.fillStyle = "#fff";
+                            octx.fillRect(0, 0, OUT, OUT);
+                            paint(octx, OUT);
+                            await new Promise(done => out.toBlob(blob => { finish(blob); done(); }, "image/jpeg", 0.9));
+                        },
+                    },
+                ],
+                onClose: () => finish(null),
+            });
+        };
+        img.src = url;
+    });
+}
 
 // ---------- uploads ----------
 
@@ -490,24 +584,54 @@ async function deleteFolder(folder) {
 }
 
 async function shared() {
-    const list = await api("/files/shared");
-    const root = h("div", {}, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Shared with me"),
-        h("div", { class: "crumbs" }, "Files other people have shared with you"))));
-    if (!list.length) { root.append(empty("share", "Nothing has been shared with you yet")); return root; }
+    const byMe = state.sharedTab === "by";
+    const [withMe, byMeList] = await Promise.all([api("/files/shared"), api("/files/shared-by-me")]);
+    const tab = (key, label, count) => h("button", {
+        class: `tab ${state.sharedTab === key ? "active" : ""}`,
+        onclick: () => { state.sharedTab = key; render(); },
+    }, label, h("span", { class: "count" }, count));
 
+    const root = h("div", {}, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Shared"),
+        h("div", { class: "crumbs" }, byMe ? "Files you have shared with other people" : "Files other people have shared with you"))));
+    root.append(h("div", { class: "tabs" },
+        tab("with", "Shared with me", withMe.length), tab("by", "Shared by me", byMeList.length)));
+
+    if (!byMe) {
+        if (!withMe.length) { root.append(empty("share", "Nothing has been shared with you yet")); return root; }
+        root.append(h("div", { class: "table" },
+            h("div", { class: "tr shared th" }, h("span", {}, "Name"), h("span", {}, "Owner"), h("span", {}, "Access"), h("span", {}, "Size"), h("span", {})),
+            withMe.map(f => h("div", { class: "tr shared" },
+                h("div", { class: "name" }, fileThumb(f), h("b", { title: f.name, onclick: () => previewFile(f) }, f.name)),
+                h("span", { title: f.ownerEmail }, f.ownerName),
+                h("span", {}, h("span", { class: `badge ${f.permission}` }, PERMISSION_LABEL[f.permission])),
+                h("span", {}, fmtSize(f.size)),
+                h("div", { class: "acts" },
+                    ibtn("eye", "Preview", () => previewFile(f)),
+                    can(f, "DOWNLOAD") && ibtn("download", "Download", () => downloadFile(f)),
+                    can(f, "RESHARE") && ibtn("share", "Share", () => openShare(f)),
+                    ibtn("x", "Remove from my list", async () => {
+                        if (await act(() => api(`/files/shares/${f.shareId}`, { method: "DELETE" }), "Removed")) refresh();
+                    }, "danger"))))));
+        return root;
+    }
+
+    if (!byMeList.length) { root.append(empty("share", "You have not shared any files yet")); return root; }
     root.append(h("div", { class: "table" },
-        h("div", { class: "tr shared th" }, h("span", {}, "Name"), h("span", {}, "Owner"), h("span", {}, "Access"), h("span", {}, "Size"), h("span", {})),
-        list.map(f => h("div", { class: "tr shared" },
-            h("div", { class: "name" }, fileThumb(f), h("b", { title: f.name, onclick: () => previewFile(f) }, f.name)),
-            h("span", { title: f.ownerEmail }, f.ownerName),
-            h("span", {}, h("span", { class: `badge ${f.permission}` }, { VIEW: "View only", DOWNLOAD: "Download", RESHARE: "Re-share" }[f.permission])),
-            h("span", {}, fmtSize(f.size)),
+        h("div", { class: "tr shared-out th" }, h("span", {}, "Name"), h("span", {}, "Shared with"), h("span", {}, "Access"), h("span", {}, "Shared"), h("span", {})),
+        byMeList.map(s => h("div", { class: "tr shared-out" },
+            h("div", { class: "name" }, fileThumb(s.file), h("b", { title: s.file.name, onclick: () => previewFile(s.file) }, s.file.name)),
+            h("div", { class: "person", title: s.sharedWith.email }, avatar(s.sharedWith, 28), h("span", {}, s.sharedWith.userName)),
+            h("span", {}, h("span", { class: `badge ${s.permission}` }, PERMISSION_LABEL[s.permission])),
+            h("span", { class: "muted" }, timeAgo(s.createdAt)),
             h("div", { class: "acts" },
-                ibtn("eye", "Preview", () => previewFile(f)),
-                can(f, "DOWNLOAD") && ibtn("download", "Download", () => downloadFile(f)),
-                can(f, "RESHARE") && ibtn("share", "Share", () => openShare(f)),
-                ibtn("x", "Remove from my list", async () => {
-                    if (await act(() => api(`/files/shares/${f.shareId}`, { method: "DELETE" }), "Removed")) refresh();
+                ibtn("eye", "Preview", () => previewFile(s.file)),
+                can(s.file, "RESHARE") && ibtn("share", "Manage sharing", () => openShare(s.file)),
+                ibtn("x", "Stop sharing", async () => {
+                    const ok = await confirmDialog({
+                        title: "Stop sharing?", message: `${s.sharedWith.userName} will no longer be able to open "${s.file.name}".`,
+                        confirmLabel: "Stop sharing", danger: true,
+                    });
+                    if (ok && await act(() => api(`/files/shares/${s.shareId}`, { method: "DELETE" }), "Sharing stopped")) refresh();
                 }, "danger"))))));
     return root;
 }
@@ -561,15 +685,27 @@ async function profile() {
 
     const photo = h("input", { type: "file", accept: ".jpg,.jpeg,.png", hidden: true, onchange: async e => {
         const file = e.target.files[0];
+        e.target.value = "";
         if (!file) return;
+        const blob = await cropPhoto(file);
+        if (!blob) return;
         const form = new FormData();
-        form.append("file", file);
+        form.append("file", blob, "avatar.jpg");
         if (await act(() => api("/profile/avatar", { method: "POST", form }), "Profile photo updated")) {
             state.avatarV = Date.now();
             render();
         }
-        e.target.value = "";
     } });
+    const removePhoto = async () => {
+        const ok = await confirmDialog({
+            title: "Remove profile photo?", message: "Your photo will be deleted and your initial will be shown instead.",
+            confirmLabel: "Remove photo", danger: true,
+        });
+        if (ok && await act(() => api("/profile/avatar", { method: "DELETE" }), "Profile photo removed")) {
+            state.avatarV = Date.now();
+            render();
+        }
+    };
     const nameInput = h("input", { class: "input", value: me.userName, maxlength: "50" });
     const current = h("input", { class: "input", type: "password", autocomplete: "current-password" });
     const next = h("input", { class: "input", type: "password", autocomplete: "new-password" });
@@ -579,7 +715,10 @@ async function profile() {
         h("div", { class: "profile-head" }, avatar({ ...me, userName: me.userName }, 110),
             h("div", {}, h("h2", { style: "font-weight:600" }, me.userName), h("p", { class: "muted" }, me.email),
                 h("p", { class: "muted" }, `Member since ${fmtDate(me.createdAt)}`),
-                h("button", { class: "btn btn-ghost", style: "margin-top:12px", onclick: () => photo.click() }, icon("camera"), "Change photo"), photo)),
+                h("div", { class: "row", style: "margin-top:12px" },
+                    h("button", { class: "btn btn-ghost", onclick: () => photo.click() }, icon("camera"), me.hasAvatar ? "Change photo" : "Add photo"),
+                    me.hasAvatar && h("button", { class: "btn btn-danger", onclick: removePhoto }, icon("trash"), "Remove photo")),
+                photo)),
         h("div", { class: "form-grid" },
             h("div", {}, h("div", { class: "field" }, h("label", {}, "Username"), nameInput),
                 h("div", { class: "field" }, h("label", {}, "Email"), h("input", { class: "input", value: me.email, readonly: true })),

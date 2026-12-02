@@ -56,11 +56,12 @@ export function toast(message, kind = "info") {
  * Opens a modal. buttons: [{ label, kind, onClick }] where onClick may return
  * false to keep the modal open.
  */
-export function modal({ title, content, buttons = [], wide = false, className = "" }) {
+export function modal({ title, content, buttons = [], wide = false, className = "", onClose }) {
     const overlay = h("div", { class: "overlay" });
     const close = () => {
         overlay.remove();
         document.removeEventListener("keydown", onKey);
+        if (onClose) onClose();
     };
     const onKey = event => { if (event.key === "Escape") close(); };
 
