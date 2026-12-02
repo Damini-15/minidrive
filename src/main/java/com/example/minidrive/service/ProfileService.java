@@ -99,6 +99,17 @@ public class ProfileService {
         return dto(user);
     }
 
+    public ProfileDto removeAvatar(String email) {
+        User user = fileService.user(email);
+        String oldKey = user.getAvatarPath();
+        if (oldKey != null) {
+            user.setAvatarPath(null);
+            userRepository.save(user);
+            s3Service.deleteFile(oldKey);
+        }
+        return dto(user);
+    }
+
     /** All site users except the caller, filtered by name or email. */
     public List<UserDto> search(String email, String q) {
         User me = fileService.user(email);

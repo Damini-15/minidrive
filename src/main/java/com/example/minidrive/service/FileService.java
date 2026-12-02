@@ -294,6 +294,25 @@ public class FileService {
                 .toList();
     }
 
+    /** Files this user shared with others (as owner, or by re-sharing), newest first. */
+    public List<com.example.minidrive.dto.Dtos.SharedByMeDto> sharedByMe(String email) {
+        User user = user(email);
+        return fileShareRepository.findGivenBy(user.getId()).stream()
+                .filter(s -> !deleted(s.getFile()))
+                .sorted(Comparator.comparing(FileShare::getCreatedAt).reversed())
+                .map(s -> {
+                    User to = s.getSharedWithUser();
+                    return new com.example.minidrive.dto.Dtos.SharedByMeDto(
+                            s.getId(),
+                            dto(s.getFile(), permissionOn(s.getFile(), user), 0, s.getId()),
+                            new com.example.minidrive.dto.Dtos.UserDto(
+                                    to.getId(), displayName(to), to.getEmail(), to.getAvatarPath() != null),
+                            s.getPermission(),
+                            s.getCreatedAt().toInstant().toString());
+                })
+                .toList();
+    }
+
     // ---------- content ----------
 
     public record Content(File file, byte[] data) {

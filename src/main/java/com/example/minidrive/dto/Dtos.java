@@ -24,6 +24,10 @@ public final class Dtos {
             Long shareId) {
     }
 
+    /** One outgoing share: a file I shared and who received it. */
+    public record SharedByMeDto(Long shareId, FileDto file, UserDto sharedWith, String permission, String createdAt) {
+    }
+
     public record FolderDto(Long id, String name, String createdAt, long fileCount) {
     }
 

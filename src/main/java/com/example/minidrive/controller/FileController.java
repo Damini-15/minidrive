@@ -68,6 +68,11 @@ public class FileController {
         return fileService.trash(authentication.getName());
     }
 
+    @GetMapping("/shared-by-me")
+    public List<com.example.minidrive.dto.Dtos.SharedByMeDto> sharedByMe(Authentication authentication) {
+        return fileService.sharedByMe(authentication.getName());
+    }
+
     @GetMapping("/shared")
     public List<FileDto> shared(Authentication authentication) {
         return fileService.sharedWithMe(authentication.getName());

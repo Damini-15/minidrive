@@ -69,6 +69,11 @@ public class AccountController {
         return profileService.setAvatar(authentication.getName(), file);
     }
 
+    @DeleteMapping("/profile/avatar")
+    public ProfileDto removeAvatar(Authentication authentication) {
+        return profileService.removeAvatar(authentication.getName());
+    }
+
     @GetMapping("/users/search")
     public List<UserDto> searchUsers(@RequestParam(defaultValue = "") String q, Authentication authentication) {
         return profileService.search(authentication.getName(), q);
