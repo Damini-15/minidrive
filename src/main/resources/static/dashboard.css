@@ -407,7 +407,12 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
     background-color: var(--primary); border-color: var(--primary);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='white' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
 }
+.tr.mine:not(.th) { transition: background-color .3s ease; }
 .tr.selected { background: var(--lavender); }
+.bulk-bar { animation: fade-in .25s ease; }
+.bulk-bar .btn { animation: fade-in .25s ease; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tr.mine, .bulk-bar, .bulk-bar .btn { transition: none; animation: none; } }
 .select-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .bulk-bar .cancel { margin-left: auto; }
 .bulk-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--primary-soft); border-radius: 14px; padding: 10px 16px; margin-bottom: 14px; }

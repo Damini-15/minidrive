@@ -652,12 +652,13 @@ function fileTable(list) {
         }
         const none = !chosen.length;
         bar.className = "bulk-bar";
-        bar.replaceChildren(
+        bar.replaceChildren(...[
             h("b", {}, none ? "Select files" : `${chosen.length} selected`),
             !none && chosen.every(f => can(f, "DOWNLOAD")) && h("button", { class: "btn btn-ghost", onclick: () => downloadZip(ids) }, icon("download"), "Download ZIP"),
             !none && owned && h("button", { class: "btn btn-ghost", onclick: () => moveMany(ids) }, icon("move"), "Move"),
             !none && owned && h("button", { class: "btn btn-danger", onclick: () => trashMany(ids) }, icon("trash"), "Delete"),
-            h("button", { class: "link cancel", type: "button", onclick: () => setMode(false) }, "Cancel"));
+            h("button", { class: "link cancel", type: "button", onclick: () => setMode(false) }, "Cancel"),
+        ].filter(Boolean));
     };
     const setMode = on => {
         selecting = on;
