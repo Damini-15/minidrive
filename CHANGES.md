@@ -1,0 +1,58 @@
+# CloudVault – Change Log (for explaining to the teacher)
+
+Each entry says **what** changed, **why**, **how it works**, and the **files** involved.
+Newest changes are added at the bottom.
+
+---
+
+## 1. Database password moved out of the code
+- **Why:** the MySQL password was written in `application.properties`, which is uploaded to GitHub. Anyone who can see the repo could read it.
+- **How:** `application.properties` now says `spring.datasource.password=${DB_PASSWORD}` and imports an optional local file. The real password lives in `application-local.properties`, which is listed in `.gitignore` and never uploaded. `application-local.properties.example` shows teammates what to fill in.
+- **Files:** `application.properties`, `.gitignore`, `application-local.properties.example`
+
+## 2. Remove profile photo
+- **Why:** users could upload a photo but never delete it.
+- **How:** new API `DELETE /api/profile/avatar` sets the user's avatar to empty and deletes the image from S3. The Profile page shows a red "Remove photo" button (with a confirmation) only when a photo exists.
+- **Files:** `AccountController`, `ProfileService`, `js/app.js`
+
+## 3. Crop / adjust photo before upload
+- **Why:** photos were uploaded exactly as chosen, so faces could be cut off in the round avatar.
+- **How:** after choosing a photo, a dialog shows it inside a circle. The user drags to move it and zooms with a slider or the mouse wheel. The page draws the result on an HTML `<canvas>` and uploads a 400×400 JPEG. No backend change was needed.
+- **Files:** `js/app.js` (`cropPhoto`), `js/ui.js` (modal `onClose`), `dashboard.css`
+
+## 4. Shared page: "Shared with me" and "Shared by me"
+- **Why:** users could only see files others shared with them, not what they had shared.
+- **How:** new API `GET /api/files/shared-by-me` returns every share the user created (as owner or by re-sharing) with the recipient, permission and date. The Shared page now has two tabs with counts. In "Shared by me" a user can manage a file's sharing or stop sharing it.
+- **Files:** `FileController`, `FileService.sharedByMe`, `FileShareRepository`, `Dtos.SharedByMeDto`, `js/app.js`, `dashboard.css`
+
+## 5. Neater dashboard
+- **Why:** the file-type tiles and recent-file cards were too large.
+- **How:** CSS only. Smaller icons (38px → 26px), tiles, Quick access cards, Recently uploaded rows and Recent-page cards.
+- **Files:** `dashboard.css`
+
+## 6. Trash auto-delete after 30 days
+- **Why:** deleted files kept a `deleted_at` timestamp but were never removed, so they stayed in S3 forever.
+- **How:** deleting a file is a *soft delete* (`is_deleted = true`, `deleted_at = now`), so it can be restored. A scheduled job (`TrashPurgeJob`) runs a minute after startup and every night at 03:00. It finds files whose `deleted_at` is older than `app.trash.retention-days` (30) and deletes them from S3, the database and the shares table, then logs it in the activity history. The Trash page shows "N days left" for each file, in red when 3 or fewer remain.
+- **Files:** `TrashPurgeJob`, `FileService.purgeExpiredTrash`, `FileRepository`, `MinidriveApplication` (`@EnableScheduling`), `application.properties`, `js/app.js`
+
+---
+
+## 7. Public share links with expiry and password
+- **For the user:** open a file → Share → "Create a public link". Choose 1, 7 or 30 days and an optional password. Anyone with the link can view or download the file without an account. The owner can copy or disable a link at any time and see how often it was opened.
+- **Why:** normal sharing only works with people who already have an account.
+- **How:** a new table `share_links` stores a long random token, the file, the expiry date and the password as a BCrypt hash. The public page `share.html` and the `/api/public/**` routes are the only parts that work without login. The server checks that the link exists, has not expired, the file is not in the trash and the password is right. After 5 wrong passwords the link is locked for 5 minutes. Only the file owner can create links.
+- **Files:** `ShareLink`, `ShareLinkRepository`, `ShareLinkService`, `ShareLinkController`, `SecurityConfig`, `share.html`, `js/share.js`, `js/app.js`
+
+## 8. Search inside documents
+- **For the user:** the search box finds files by name **or by the words inside** PDF and Word files, and shows a short piece of the matching text. It includes files shared with you. Images are found by name only.
+- **Why:** people often remember what a document says, not what it is called.
+- **How:** when a file is uploaded, the server reads its text (PDFBox for PDF; a `.docx` is a zip file, so Java's zip reader is enough) and saves it in a separate table `file_texts`. Search uses MySQL `LOCATE`, only on files the user is allowed to see. Files uploaded earlier are read once, shortly after the app starts. Scanned PDFs (pictures of pages) have no text to read.
+- **Memory point:** the text is kept in its own table, so normal file lists never load it. The search returns only a 120-character piece, not the whole text.
+- **Limit:** `LOCATE` checks every document one by one. For a very large system a MySQL FULLTEXT index or a search engine would be the next step.
+- **Files:** `FileText`, `FileTextRepository`, `FileTextService`, `TextIndexBackfill`, `FileService`, `Dtos`, `js/app.js`
+
+---
+
+## Why file versions were not added
+Keeping old versions means storing a full extra copy of a file each time it changes. It uses more **cloud storage** (not much server memory). If asked: it can be made reasonable by keeping only the last 3 versions, counting them in the user's quota, and skipping identical files using the SHA-256 hash.
+
