@@ -6,6 +6,7 @@
     <title>Dashboard | CloudVault</title>
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+    <script src="js/theme-init.js"></script>
     <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
@@ -17,6 +18,7 @@
         <label class="search">
             <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
             <input type="search" id="search" placeholder="Search by name or text inside..." autocomplete="off">
+            <button type="button" class="kbd" id="paletteBtn" title="Quick search"></button>
         </label>
 
         <select class="filter" id="kindFilter" aria-label="Filter by type">
@@ -28,6 +30,7 @@
 
         <span class="spacer"></span>
 
+        <button class="bell" id="themeBtn" type="button"></button>
         <button class="bell" id="bell" title="Notifications">
             <svg class="i" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1 1 12 0v6l2 2H4zM10 21h4"/></svg>
         </button>

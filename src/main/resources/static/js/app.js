@@ -1,5 +1,8 @@
 import { api, fmtSize, fmtDate, timeAgo } from "./api.js";
 import { h, icon, toast, modal, confirmDialog, promptDialog } from "./ui.js";
+import { send, uploadTask } from "./uploads.js";
+import { onRightClick } from "./menu.js";
+import { openPalette } from "./palette.js";
 
 const ALLOWED = ["pdf", "docx", "jpg", "jpeg", "png"];
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -163,6 +166,29 @@ function fileActions(file) {
         can(file, "OWNER") ? ibtn("move", "Move to folder", () => moveFile(file)) : slot(),
         can(file, "OWNER") ? ibtn("trash", "Delete", () => trashFile(file), "danger") : slot());
 }
+
+// ---------- right-click menu ----------
+
+/** Menu entries for a file; only what this user is allowed to do. */
+function fileMenu(file, starButtonEl) {
+    const items = [{ label: "Preview", icon: "eye", run: () => previewFile(file) }];
+    if (can(file, "DOWNLOAD")) items.push({ label: "Download", icon: "download", run: () => downloadFile(file) });
+    if (can(file, "RESHARE")) items.push({ label: "Share", icon: "share", run: () => openShare(file) });
+    if (can(file, "OWNER")) {
+        items.push(
+            { label: file.starred ? "Remove star" : "Add star", icon: "star", run: async () => {
+                if (starButtonEl) { starButtonEl.click(); return; }
+                if (await act(() => api(`/files/${file.id}/star`, { method: "PATCH", json: { starred: !file.starred } }))) render();
+            } },
+            { label: "Rename", icon: "edit", run: () => renameFile(file) },
+            { label: "Move to folder", icon: "move", run: () => moveFile(file) },
+            { label: "Version history", icon: "clock", run: () => openVersions(file) },
+            { label: "Delete", icon: "trash", danger: true, run: () => trashFile(file) });
+    }
+    return items;
+}
+
+const withMenu = (element, file) => onRightClick(element, () => fileMenu(file));
 
 // ---------- public links ----------
 
@@ -446,47 +472,50 @@ function askSameName(name) {
     });
 }
 
-async function uploadVersion(target, file) {
+async function uploadVersion(target, file, task = uploadTask(target.name)) {
     const form = new FormData();
     form.append("file", file);
-    toast(`Uploading a new version of ${target.name}...`);
     try {
-        const { version } = await api(`/files/${target.id}/versions`, { method: "POST", form });
-        toast(`${target.name} saved as version ${version}`, "success");
+        const { version } = await send(`/files/${target.id}/versions`, form, task.progress);
+        task.done(`Saved as version ${version}`);
         return true;
     } catch (e) {
-        toast(e.message, "error");
+        task.fail(e.message);
         return false;
     }
 }
 
 async function uploadFiles(list) {
-    for (const file of list) {
+    // the folder is fixed now, even if the user opens another page while files are uploading
+    const folderId = state.view === "files" ? state.folderId : null;
+    const queue = [...list].map(file => ({ file, task: uploadTask(file.name) }));
+    for (const { file, task } of queue) {
         const ext = file.name.split(".").pop().toLowerCase();
-        if (!ALLOWED.includes(ext)) { toast(`${file.name}: only PDF, DOCX, JPG, JPEG and PNG files are allowed`, "error"); continue; }
-        if (file.size > MAX_BYTES) { toast(`${file.name}: files can be at most ${fmtSize(MAX_BYTES)}`, "error"); continue; }
-        const folderId = state.view === "files" ? state.folderId : null;
+        if (!ALLOWED.includes(ext)) { task.fail("Only PDF, DOCX, JPG, JPEG and PNG files are allowed"); continue; }
+        if (file.size > MAX_BYTES) { task.fail(`Files can be at most ${fmtSize(MAX_BYTES)}`); continue; }
         const existing = await sameName(file.name, folderId);
         if (existing) {
+            task.wait("Waiting for your answer...");
             const choice = await askSameName(existing.name);
-            if (!choice) continue;
-            if (choice === "version") { await uploadVersion(existing, file); continue; }
+            if (!choice) { task.remove(); continue; }
+            if (choice === "version") { await uploadVersion(existing, file, task); continue; }
         }
         const form = new FormData();
         form.append("file", file);
         if (folderId) form.append("folderId", folderId);
         // "Keep both" was already chosen, so there is no need to warn about identical content again
         if (existing) form.append("allowDuplicate", "true");
-        toast(`Uploading ${file.name}...`);
         try {
-            await api("/files/upload", { method: "POST", form });
-            toast(`${file.name} uploaded`, "success");
+            await send("/files/upload", form, task.progress);
+            task.done();
         } catch (e) {
-            if (e.status !== 409) { toast(e.message, "error"); continue; }
+            if (e.status !== 409) { task.fail(e.message); continue; }
+            task.wait("Waiting for your answer...");
             const again = await confirmDialog({ title: "Duplicate file", message: `${e.message}. Upload it anyway?`, confirmLabel: "Upload anyway" });
-            if (!again) continue;
+            if (!again) { task.remove(); continue; }
             form.append("allowDuplicate", "true");
-            await act(() => api("/files/upload", { method: "POST", form }), `${file.name} uploaded`);
+            try { await send("/files/upload", form, task.progress); task.done(); }
+            catch (second) { task.fail(second.message); }
         }
     }
     refresh();
@@ -549,12 +578,12 @@ function donut(stats) {
     const ring = (color, start, length) => {
         const c = document.createElementNS(NS, "circle");
         c.setAttribute("cx", 100); c.setAttribute("cy", 100); c.setAttribute("r", radius);
-        c.setAttribute("fill", "none"); c.setAttribute("stroke", color); c.setAttribute("stroke-width", 22);
+        c.setAttribute("fill", "none"); c.style.stroke = color; c.setAttribute("stroke-width", 22);
         c.setAttribute("stroke-dasharray", `${length} ${circumference - length}`);
         c.setAttribute("stroke-dashoffset", -start);
         svg.append(c);
     };
-    ring("#e4e6f6", 0, circumference);
+    ring("var(--ring)", 0, circumference);
     for (const part of parts) {
         const length = Math.max(part.bytes / total * circumference, part.bytes > 0 ? 3 : 0);
         if (length > 0) ring(SEGMENT_COLORS[part.key], offset, length);
@@ -636,17 +665,17 @@ async function dashboard() {
     root.append(h("div", { class: "section-title" }, "Quick access", h("a", { class: "link", onclick: () => go("recent") }, "See all")));
     root.append(recentFiles.length
         ? h("div", { class: "quick" }, recentFiles.slice(0, 4).map(f =>
-            h("button", { class: "qcard", onclick: () => previewFile(f) },
+            withMenu(h("button", { class: "qcard", onclick: () => previewFile(f) },
                 h("div", { class: "pic" }, thumbInto(f)),
-                h("div", { class: "cap" }, icon(f.kind === "images" ? "image" : "file"), h("span", {}, f.name)))))
+                h("div", { class: "cap" }, icon(f.kind === "images" ? "image" : "file"), h("span", {}, f.name))), f)))
         : empty("upload", "Upload your first file to see it here"));
 
     const listing = h("div", { class: "panel" },
         h("div", { class: "section-title" }, "Recently uploaded"),
-        recentFiles.length ? recentFiles.slice(0, 5).map(f => h("div", { class: "list-row" },
+        recentFiles.length ? recentFiles.slice(0, 5).map(f => withMenu(h("div", { class: "list-row" },
             fileThumb(f),
             h("div", { class: "meta" }, h("b", {}, f.name), h("small", {}, timeAgo(f.createdAt))),
-            h("span", { class: "muted" }, fmtSize(f.size)))) : h("div", { class: "muted" }, "Nothing uploaded yet"));
+            h("span", { class: "muted" }, fmtSize(f.size))), f)) : h("div", { class: "muted" }, "Nothing uploaded yet"));
 
     const manager = h("div", { class: "panel" },
         h("div", { class: "section-title" }, "File manager",
@@ -709,13 +738,17 @@ async function files() {
 
     if (atRoot && folders.length) {
         root.append(h("div", { class: "folder-grid" }, folders.map(f =>
-            h("div", { class: "folder", tabindex: "0", role: "button", onclick: () => { state.folderId = f.id; render(); },
+            onRightClick(h("div", { class: "folder", tabindex: "0", role: "button", onclick: () => { state.folderId = f.id; render(); },
                 onkeydown: e => { if (e.key === "Enter") { state.folderId = f.id; render(); } } },
                 icon("folder"),
                 h("div", { class: "meta" }, h("b", {}, f.name), h("small", { class: "muted" }, `${f.fileCount} ${f.fileCount === 1 ? "file" : "files"}`)),
                 h("div", { class: "acts", onclick: e => e.stopPropagation() },
                     ibtn("edit", "Rename folder", () => renameFolder(f)),
-                    ibtn("trash", "Delete folder", () => deleteFolder(f), "danger"))))));
+                    ibtn("trash", "Delete folder", () => deleteFolder(f), "danger"))), () => [
+                { label: "Open", icon: "folder", run: () => { state.folderId = f.id; render(); } },
+                { label: "Rename", icon: "edit", run: () => renameFolder(f) },
+                { label: "Delete", icon: "trash", danger: true, run: () => deleteFolder(f) },
+            ]))));
     }
 
     if (!list.length) {
@@ -740,6 +773,33 @@ function starButton(file) {
     return button;
 }
 
+// ---------- list / grid layout ----------
+
+const savedLayout = () => localStorage.getItem("cv-layout") === "grid" ? "grid" : "list";
+
+function applyLayout() {
+    const grid = savedLayout() === "grid";
+    document.querySelectorAll(".mine-table").forEach(t => t.classList.toggle("grid", grid));
+    document.querySelectorAll(".layout-switch button").forEach(b => {
+        const on = b.dataset.layout === savedLayout();
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on);
+    });
+}
+
+/** Changes only CSS classes, so switching does not redraw or reload anything. */
+function setLayout(layout) {
+    localStorage.setItem("cv-layout", layout);
+    if (document.startViewTransition) document.startViewTransition(applyLayout);
+    else applyLayout();
+}
+
+const layoutSwitch = () => h("div", { class: "layout-switch", role: "group", "aria-label": "Layout" },
+    [["list", "List view"], ["grid", "Grid view"]].map(([key, label]) => h("button", {
+        type: "button", "data-layout": key, title: label, "aria-label": label, "aria-pressed": savedLayout() === key,
+        class: savedLayout() === key ? "active" : "", onclick: () => setLayout(key),
+    }, icon(key))));
+
 /** A table of files with tick boxes. Returns the bulk action bar and the table. */
 function fileTable(list) {
     const selected = new Map();
@@ -752,6 +812,7 @@ function fileTable(list) {
     // The bar's elements are created once and then only shown, hidden or re-labelled,
     // so ticking more files changes the number without redrawing (and blinking) the buttons.
     const selectedIds = () => [...selected.keys()];
+    const switcher = layoutSwitch();
     const startButton = h("button", { class: "btn btn-ghost", type: "button", onclick: () => setMode(true) }, "Select files");
     const label = h("b", {});
     const zipButton = h("button", { class: "btn btn-ghost", type: "button", onclick: () => downloadZip(selectedIds()) }, icon("download"), "Download ZIP");
@@ -769,7 +830,7 @@ function fileTable(list) {
         const mode = selecting ? "bulk-bar" : "select-row";
         if (bar.className !== mode) { // only when entering or leaving selection mode
             bar.className = mode;
-            bar.replaceChildren(...(selecting ? [label, zipButton, moveButton, deleteButton, cancelButton] : [startButton]));
+            bar.replaceChildren(...(selecting ? [label, zipButton, moveButton, deleteButton, cancelButton, switcher] : [switcher, startButton]));
         }
         label.textContent = some ? `${chosen.length} selected` : "Select files";
         const owned = chosen.every(f => f.permission === "OWNER");
@@ -816,10 +877,13 @@ function fileTable(list) {
             redraw();
         }, true);
         boxes.push({ file: f, box, row });
+        // the picture is large in grid view, so clicking it opens the file
+        row.querySelector(".thumb").addEventListener("click", () => previewFile(f));
+        onRightClick(row, () => fileMenu(f, row.querySelector(".ibtn.star")));
         return row;
     });
 
-    table = h("div", { class: "table mine-table" },
+    table = h("div", { class: `table mine-table ${savedLayout() === "grid" ? "grid" : ""}` },
         h("div", { class: "tr mine th" }, all, h("span", {}, "Name"), h("span", {}, "Type"), h("span", {}, "Size"), h("span", {}, "Uploaded"), h("span", {})),
         rows);
     redraw();
@@ -951,7 +1015,7 @@ async function shared() {
         if (!withMe.length) { root.append(empty("share", "Nothing has been shared with you yet")); return root; }
         root.append(h("div", { class: "table" },
             h("div", { class: "tr shared th" }, h("span", {}, "Name"), h("span", {}, "Owner"), h("span", {}, "Access"), h("span", {}, "Size"), h("span", {})),
-            withMe.map(f => h("div", { class: "tr shared" },
+            withMe.map(f => withMenu(h("div", { class: "tr shared" },
                 h("div", { class: "name" }, fileThumb(f), h("b", { title: f.name, onclick: () => previewFile(f) }, f.name)),
                 h("span", { title: f.ownerEmail }, f.ownerName),
                 h("span", {}, h("span", { class: `badge ${f.permission}` }, PERMISSION_LABEL[f.permission])),
@@ -962,7 +1026,7 @@ async function shared() {
                     can(f, "RESHARE") && ibtn("share", "Share", () => openShare(f)),
                     ibtn("x", "Remove from my list", async () => {
                         if (await act(() => api(`/files/shares/${f.shareId}`, { method: "DELETE" }), "Removed")) refresh();
-                    }, "danger"))))));
+                    }, "danger"))), f))));
         return root;
     }
 
@@ -993,11 +1057,11 @@ async function recent() {
         h("div", { class: "crumbs" }, "Your latest uploads"))));
     if (!list.length) { root.append(empty("clock", "Upload a file and it will show up here")); return root; }
     root.append(h("div", { class: "doc-grid" }, list.map(f =>
-        h("button", { class: "doc", onclick: () => previewFile(f), title: f.name },
+        withMenu(h("button", { class: "doc", onclick: () => previewFile(f), title: f.name },
             h("div", { class: "pic" }, thumbInto(f)),
             h("div", { class: "foot" },
                 h("div", { class: "t" }, icon(f.kind === "images" ? "image" : "file", `k-${f.kind}`), h("span", {}, f.name)),
-                h("small", {}, `Uploaded ${timeAgo(f.createdAt)}`))))));
+                h("small", {}, `Uploaded ${timeAgo(f.createdAt)}`))), f))));
     return root;
 }
 
@@ -1204,15 +1268,94 @@ document.getElementById("logout").addEventListener("click", async event => {
 });
 
 // drag and drop upload
+const dropNote = h("small", {});
+const dropOverlay = h("div", { class: "drop-overlay", "aria-hidden": "true" },
+    h("div", { class: "drop-card" }, icon("upload"), h("b", {}, "Drop to upload"), dropNote));
+document.body.append(dropOverlay);
+
 let dragDepth = 0;
-window.addEventListener("dragenter", e => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; viewEl.classList.add("dropping"); } });
-window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; viewEl.classList.remove("dropping"); } });
+const endDrag = () => { dragDepth = 0; dropOverlay.classList.remove("show"); };
+window.addEventListener("dragenter", e => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    dragDepth++;
+    const folder = state.view === "files" && state.folders.find(f => f.id === state.folderId);
+    dropNote.textContent = `Into ${folder ? folder.name : "My Files"} · PDF, DOCX, JPG or PNG, up to ${fmtSize(MAX_BYTES)}`;
+    dropOverlay.classList.add("show");
+});
+window.addEventListener("dragleave", () => { if (--dragDepth <= 0) endDrag(); });
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => {
     e.preventDefault();
-    dragDepth = 0;
-    viewEl.classList.remove("dropping");
+    endDrag();
     if (e.dataTransfer?.files.length) uploadFiles([...e.dataTransfer.files]);
+});
+
+// ---------- dark mode ----------
+
+const themeButton = document.getElementById("themeBtn");
+const isDark = () => document.documentElement.dataset.theme === "dark";
+
+function showThemeButton() {
+    const label = isDark() ? "Switch to light mode" : "Switch to dark mode";
+    themeButton.replaceChildren(icon(isDark() ? "sun" : "moon"));
+    themeButton.title = label;
+    themeButton.setAttribute("aria-label", label);
+}
+
+function toggleTheme() {
+    const apply = () => {
+        if (isDark()) delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = "dark";
+        localStorage.setItem("cv-theme", isDark() ? "dark" : "light");
+        showThemeButton();
+    };
+    if (document.startViewTransition) document.startViewTransition(apply); // cross-fade the colours
+    else apply();
+}
+
+themeButton.addEventListener("click", toggleTheme);
+showThemeButton();
+
+// ---------- quick search (Ctrl+K / Cmd+K) ----------
+
+function quickSearch() {
+    if (document.querySelector(".overlay:not(.leaving)")) return; // not on top of another dialog
+    const open = key => () => { state.folderId = null; clearFilters(); go(key); };
+    openPalette({
+        commands: [
+            { group: "Actions", label: "Upload a file", icon: "upload", run: () => picker.click() },
+            { group: "Actions", label: "New folder", icon: "plus", run: () => createFolder() },
+            { group: "Actions", label: isDark() ? "Switch to light mode" : "Switch to dark mode", icon: isDark() ? "sun" : "moon", run: toggleTheme },
+            { group: "Actions", label: savedLayout() === "grid" ? "Show files as a list" : "Show files as a grid",
+                icon: savedLayout() === "grid" ? "list" : "grid",
+                run: () => { setLayout(savedLayout() === "grid" ? "list" : "grid"); if (state.view !== "files" && state.view !== "starred") open("files")(); } },
+            ...NAV.map(([key, label, iconName]) => ({ group: "Go to", label, icon: iconName, run: open(key) })),
+        ],
+        search: async text => {
+            const [list, folders] = await Promise.all([api(`/files?q=${encodeURIComponent(text)}`), api("/folders")]);
+            return [
+                ...list.slice(0, 7).map(f => ({
+                    group: "Files", label: f.name, icon: f.kind === "images" ? "image" : "file",
+                    hint: f.snippet ? `…${f.snippet}…` : f.permission === "OWNER" ? fmtSize(f.size) : `From ${f.ownerName}`,
+                    run: () => previewFile(f),
+                })),
+                ...folders.filter(f => f.name.toLowerCase().includes(text.toLowerCase())).slice(0, 4).map(f => ({
+                    group: "Folders", label: f.name, icon: "folder",
+                    run: () => { clearFilters(); state.folderId = f.id; go("files"); },
+                })),
+            ];
+        },
+    });
+}
+
+const shortcut = document.getElementById("paletteBtn");
+shortcut.textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
+shortcut.addEventListener("click", event => { event.preventDefault(); quickSearch(); });
+document.addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        quickSearch();
+    }
 });
 
 (async function start() {

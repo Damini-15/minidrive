@@ -124,3 +124,35 @@ Keeping old versions means storing extra copies, so versions were first left out
 - **Also handled:** search reads the current version's text; deleting a file permanently (or the 30-day trash job) removes all its versions; a new version must be the same file type.
 - **If asked "is this wasteful?":** at most 3 copies per file, only for files the user chose to update, charged to that user's own quota. It uses cloud storage, not server memory.
 - **Files:** `FileVersion`, `FileVersionRepository`, `FileVersionService`, `FileVersionController`, `File`, `FileService`, `StorageService`, `Dtos`, `application.properties`, `js/app.js`, `dashboard.css`
+
+---
+
+## 17. Five interface upgrades
+All keep the same indigo colours. No database or server code changed; these are all in the web page.
+
+**a) Upload progress and drop area**
+- **For the user:** drag files onto the page and a "Drop to upload" screen appears. A small box in the corner shows a progress bar for every file, with a tick or the reason it failed.
+- **How:** the browser's `fetch` cannot report upload progress, so uploads use `XMLHttpRequest`, whose `upload.onprogress` event says how many bytes have been sent. At 100% it shows "Saving to cloud..." while the server stores the file in S3.
+- **File:** `js/uploads.js`
+
+**b) Quick search (⌘K on Mac, Ctrl+K on Windows)**
+- **For the user:** press the keys, type, and open any file, folder, page or action using only the keyboard.
+- **How:** pages and actions are filtered in the browser. Files use the existing search API (names and text inside). It waits 180 ms after typing stops (*debouncing*) and ignores answers that arrive late.
+- **File:** `js/palette.js`
+
+**c) Grid view**
+- **For the user:** two buttons switch between a list and large picture cards. The choice is remembered.
+- **How:** it is the same HTML with a different CSS class, so selection, stars and version tags work in both and nothing reloads. The choice is saved in `localStorage`.
+- **File:** `js/app.js`, `dashboard.css`
+
+**d) Right-click menu**
+- **For the user:** right-click a file or folder to preview, share, rename, move, see versions or delete.
+- **How:** the page catches the `contextmenu` event and draws its own menu, showing only what the user has permission to do. The server still checks permission on every request.
+- **File:** `js/menu.js`
+
+**e) Dark mode**
+- **For the user:** the moon/sun button at the top switches themes. It is remembered. It covers the dashboard and the public share page (not the login pages).
+- **How:** colours are CSS variables; dark mode gives the same variables darker values. A tiny script runs before the page is drawn so there is no white flash.
+- **Files:** `dashboard.css`, `js/theme-init.js`
+
+**Also fixed:** on narrow (phone) screens the profile picture in the top bar was hidden.
