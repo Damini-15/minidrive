@@ -381,3 +381,18 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .share-page img.preview, .share-page iframe.preview { width: 100%; border: 1px solid var(--line); border-radius: 12px; margin-top: 18px; }
 .share-page iframe.preview { height: 65vh; }
 .share-page a.btn { display: inline-flex; margin-top: 18px; text-decoration: none; }
+
+/* ---------- selection, stars, notifications ---------- */
+.tr.mine { min-width: 830px; grid-template-columns: 18px minmax(280px, 3fr) 50px 70px 100px 200px; }
+.tr.mine .name .title { flex: 0 1 auto; }
+.tr input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.tr.selected { background: var(--lavender); }
+.bulk-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--primary-soft); border-radius: 14px; padding: 10px 16px; margin-bottom: 14px; }
+.bulk-bar.hidden { display: none; }
+.ibtn.star { flex: none; color: var(--muted); }
+.ibtn.star.on { color: #f5a623; }
+.ibtn.star.on svg { fill: currentColor; }
+.bell-count { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 600; line-height: 18px; }
+.note { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; overflow-wrap: anywhere; }
+.note:hover { background: var(--lavender); }
+.note.unread { background: var(--primary-soft); font-weight: 500; margin-bottom: 4px; }

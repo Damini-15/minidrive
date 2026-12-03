@@ -8,6 +8,7 @@ const NAV = [
     ["dashboard", "Dashboard", "home"],
     ["files", "My Files", "folder"],
     ["shared", "Shared", "share"],
+    ["starred", "Starred", "star"],
     ["recent", "Recent", "clock"],
     ["trash", "Trash", "trash"],
     ["profile", "Profile", "user"],
@@ -510,7 +511,7 @@ async function loadStats() {
 
 // ---------- views ----------
 
-const views = { dashboard, files, shared, recent, trash, profile };
+const views = { dashboard, files, starred, shared, recent, trash, profile };
 
 async function dashboard() {
     const [recentFiles, folders] = await Promise.all([api("/files/recent?limit=12"), api("/folders")]);
@@ -616,20 +617,161 @@ async function files() {
         return root;
     }
 
-    root.append(h("div", { class: "table" },
-        h("div", { class: "tr th" }, h("span", {}, "Name"), h("span", {}, "Type"), h("span", {}, "Size"), h("span", {}, "Uploaded"), h("span", {})),
-        list.map(f => h("div", { class: "tr" },
+    root.append(...fileTable(list));
+    return root;
+}
+
+function starButton(file) {
+    return ibtn("star", file.starred ? "Remove star" : "Add star", async () => {
+        if (await act(() => api(`/files/${file.id}/star`, { method: "PATCH", json: { starred: !file.starred } }))) render();
+    }, file.starred ? "star on" : "star");
+}
+
+/** A table of files with tick boxes. Returns the bulk action bar and the table. */
+function fileTable(list) {
+    const selected = new Map();
+    const bar = h("div", { class: "bulk-bar hidden" });
+    const boxes = [];
+    const all = h("input", { type: "checkbox", "aria-label": "Select all files" });
+
+    const redraw = () => {
+        const chosen = [...selected.values()];
+        const ids = chosen.map(f => f.id);
+        const owned = chosen.every(f => f.permission === "OWNER");
+        bar.classList.toggle("hidden", !chosen.length);
+        all.checked = chosen.length === list.length;
+        all.indeterminate = chosen.length > 0 && chosen.length < list.length;
+        bar.replaceChildren(
+            h("b", {}, `${chosen.length} selected`),
+            chosen.every(f => can(f, "DOWNLOAD")) && h("button", { class: "btn btn-ghost", onclick: () => downloadZip(ids) }, icon("download"), "Download ZIP"),
+            owned && h("button", { class: "btn btn-ghost", onclick: () => moveMany(ids) }, icon("move"), "Move"),
+            owned && h("button", { class: "btn btn-danger", onclick: () => trashMany(ids) }, icon("trash"), "Delete"),
+            h("button", { class: "link", onclick: () => setAll(false) }, "Clear"));
+    };
+    const toggle = (file, box, row) => {
+        if (box.checked) selected.set(file.id, file); else selected.delete(file.id);
+        row.classList.toggle("selected", box.checked);
+    };
+    const setAll = on => {
+        boxes.forEach(({ file, box, row }) => { box.checked = on; toggle(file, box, row); });
+        redraw();
+    };
+    all.addEventListener("change", () => setAll(all.checked));
+
+    const rows = list.map(f => {
+        const box = h("input", { type: "checkbox", "aria-label": `Select ${f.name}` });
+        const row = h("div", { class: "tr mine" },
+            box,
             h("div", { class: "name" }, fileThumb(f),
                 h("div", { class: "title" },
                     h("b", { title: f.name, onclick: () => previewFile(f) }, f.name),
                     f.snippet && h("small", { class: "snippet", title: f.snippet }, `…${f.snippet}…`)),
+                f.permission === "OWNER" && starButton(f),
                 f.permission !== "OWNER" && h("span", { class: "badge shared-pill" }, `From ${f.ownerName}`),
                 f.sharedCount > 0 && h("span", { class: "badge shared-pill" }, "Shared")),
             h("span", { class: "muted" }, f.type),
             h("span", {}, fmtSize(f.size)),
             h("span", {}, fmtDate(f.createdAt)),
-            fileActions(f)))));
+            fileActions(f));
+        box.addEventListener("change", () => { toggle(f, box, row); redraw(); });
+        boxes.push({ file: f, box, row });
+        return row;
+    });
+
+    return [bar, h("div", { class: "table" },
+        h("div", { class: "tr mine th" }, all, h("span", {}, "Name"), h("span", {}, "Type"), h("span", {}, "Size"), h("span", {}, "Uploaded"), h("span", {})),
+        rows)];
+}
+
+async function downloadZip(ids) {
+    toast("Preparing your ZIP...");
+    await act(async () => {
+        const blob = await api("/files/bulk/download", { method: "POST", json: { ids }, blob: true });
+        const url = URL.createObjectURL(blob);
+        const link = h("a", { href: url, download: "cloudvault-files.zip" });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    });
+    loadStats();
+}
+
+async function trashMany(ids) {
+    const ok = await confirmDialog({
+        title: "Move to trash?", message: `${ids.length} file(s) will be moved to the trash. You can restore them from there.`,
+        confirmLabel: "Move to trash", danger: true,
+    });
+    if (ok && await act(() => api("/files/bulk/trash", { method: "POST", json: { ids } }), "Moved to trash")) refresh();
+}
+
+async function moveMany(ids) {
+    const folders = await api("/folders");
+    const select = h("select", { class: "input" },
+        h("option", { value: "" }, "My Files (no folder)"),
+        folders.map(f => h("option", { value: f.id }, f.name)));
+    modal({
+        title: `Move ${ids.length} file(s)`,
+        content: h("div", { class: "field" }, h("label", {}, "Move to"), select),
+        buttons: [
+            { label: "Cancel", kind: "ghost" },
+            {
+                label: "Move", kind: "primary", onClick: async () => {
+                    const ok = await act(() => api("/files/bulk/move", {
+                        method: "POST", json: { ids, folderId: select.value ? Number(select.value) : null },
+                    }), "Files moved");
+                    if (!ok) return false;
+                    refresh();
+                },
+            },
+        ],
+    });
+}
+
+async function starred() {
+    const list = await api("/files/starred");
+    const root = h("div", {}, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Starred"),
+        h("div", { class: "crumbs" }, "Your favourite files"))));
+    if (!list.length) { root.append(empty("star", "Click the star next to a file to keep it here")); return root; }
+    root.append(...fileTable(list));
     return root;
+}
+
+// ---------- notifications ----------
+
+async function loadNotifications() {
+    try {
+        const data = await api("/notifications");
+        const bell = document.getElementById("bell");
+        bell.querySelector(".bell-count")?.remove();
+        if (data.unread) bell.append(h("span", { class: "bell-count" }, data.unread > 9 ? "9+" : data.unread));
+        bell.title = data.unread ? `${data.unread} new notification(s)` : "Notifications";
+        return data;
+    } catch (error) {
+        console.error(error);
+        return null;
+    }
+}
+
+async function openNotifications() {
+    const data = await loadNotifications();
+    if (!data) { toast("Could not load notifications", "error"); return; }
+    let dialog;
+    const leave = (view, after) => { dialog.close(); if (view === "shared") state.sharedTab = "with"; go(view); after?.(); };
+    dialog = modal({
+        title: "Notifications",
+        content: h("div", {},
+            data.items.length
+                ? data.items.map(n => h("button", { class: `note ${n.read ? "" : "unread"}`, type: "button", onclick: () => leave("shared") },
+                    h("span", {}, n.message), h("small", { class: "muted" }, timeAgo(n.createdAt))))
+                : h("p", { class: "muted" }, "No notifications yet"),
+            h("button", { class: "link", type: "button", style: "margin-top:12px", onclick: () => leave("profile",
+                () => setTimeout(() => document.getElementById("activity")?.scrollIntoView({ behavior: "smooth" }), 400)) }, "View activity history")),
+    });
+    if (data.unread) {
+        await act(() => api("/notifications/read", { method: "POST" }));
+        loadNotifications();
+    }
 }
 
 async function renameFolder(folder) {
@@ -858,10 +1000,7 @@ const picker = document.getElementById("picker");
 picker.addEventListener("change", () => { uploadFiles([...picker.files]); picker.value = ""; });
 document.getElementById("uploadBtn").addEventListener("click", () => picker.click());
 document.getElementById("userChip").addEventListener("click", () => go("profile"));
-document.getElementById("bell").addEventListener("click", async () => {
-    go("profile");
-    setTimeout(() => document.getElementById("activity")?.scrollIntoView({ behavior: "smooth" }), 400);
-});
+document.getElementById("bell").addEventListener("click", openNotifications);
 
 let searchTimer;
 searchEl.addEventListener("input", () => {
@@ -908,4 +1047,6 @@ window.addEventListener("drop", e => {
     if (views[fromHash]) state.view = fromHash;
     await loadStats();
     render();
+    loadNotifications();
+    setInterval(loadNotifications, 30000); // check for new shares every 30 seconds
 })();
