@@ -28,7 +28,7 @@ const state = {
     q: "",
     profile: null,
     stats: null,
-    avatarV: Date.now(),
+    avatarV: Number(sessionStorage.getItem("cv-avatar-v")) || 1,
     sharedTab: "with",
 };
 let renderToken = 0;
@@ -42,22 +42,33 @@ const kindEl = document.getElementById("kindFilter");
 
 const can = (file, level) => RANK[file.permission] >= RANK[level];
 
+/** Pictures already downloaded in this visit, so redrawing a list shows them at once. */
+const pictures = new Map();
+
+function showPicture(holder, src) {
+    const known = pictures.get(src);
+    if (known) {
+        holder.replaceChildren(known.cloneNode());
+        return;
+    }
+    const img = h("img", { src, alt: "" });
+    img.onload = () => {
+        pictures.set(src, img.cloneNode());
+        img.classList.add("fade-img");
+        holder.replaceChildren(img);
+    };
+}
+
 function avatar(user, size = 40) {
     const box = h("div", { class: "avatar", style: `width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px` },
         (user.userName || user.email || "?").charAt(0).toUpperCase());
-    if (user.hasAvatar) {
-        const img = h("img", { src: `/api/users/${user.id}/avatar?v=${state.avatarV}`, alt: "" });
-        img.onload = () => box.replaceChildren(img);
-    }
+    if (user.hasAvatar) showPicture(box, `/api/users/${user.id}/avatar?v=${state.avatarV}`);
     return box;
 }
 
 function fileThumb(file, cls = "thumb") {
     const box = h("div", { class: `${cls} kind-${file.kind}` }, icon(file.kind === "images" ? "image" : "file"));
-    if (file.kind === "images" || file.kind === "pdf") {
-        const img = h("img", { src: `/api/files/${file.id}/thumbnail`, alt: "" });
-        img.onload = () => box.replaceChildren(img);
-    }
+    if (file.kind === "images" || file.kind === "pdf") showPicture(box, `/api/files/${file.id}/thumbnail`);
     return box;
 }
 
@@ -465,9 +476,16 @@ function donut(stats) {
     return svg;
 }
 
+let shownStats = "";
+
 function renderSide() {
     const stats = state.stats;
     if (!stats) return;
+    const signature = JSON.stringify(stats);
+    if (signature === shownStats) return;
+    const firstTime = shownStats === "";
+    shownStats = signature;
+    sideEl.classList.toggle("first-paint", firstTime);
     const remainingPct = Math.max(0, 100 - stats.usedPercent);
 
     const rows = [
@@ -505,6 +523,7 @@ function renderSide() {
 async function loadStats() {
     try {
         state.stats = await api("/storage");
+        remember("cv-stats", state.stats);
         renderSide();
     } catch (error) {
         console.error(error);
@@ -557,10 +576,7 @@ async function dashboard() {
 
 function thumbInto(file) {
     const holder = h("div", { style: "display:contents" }, icon(file.kind === "images" ? "image" : "file"));
-    if (file.kind === "images" || file.kind === "pdf") {
-        const img = h("img", { src: `/api/files/${file.id}/thumbnail`, alt: "" });
-        img.onload = () => holder.replaceChildren(img);
-    }
+    if (file.kind === "images" || file.kind === "pdf") showPicture(holder, `/api/files/${file.id}/thumbnail`);
     return holder;
 }
 
@@ -624,9 +640,16 @@ async function files() {
 }
 
 function starButton(file) {
-    return ibtn("star", file.starred ? "Remove star" : "Add star", async () => {
-        if (await act(() => api(`/files/${file.id}/star`, { method: "PATCH", json: { starred: !file.starred } }))) render();
+    const button = ibtn("star", file.starred ? "Remove star" : "Add star", async () => {
+        const next = !file.starred;
+        if (!await act(() => api(`/files/${file.id}/star`, { method: "PATCH", json: { starred: next } }))) return;
+        file.starred = next;
+        button.classList.toggle("on", next);
+        button.title = next ? "Remove star" : "Add star";
+        button.setAttribute("aria-label", button.title);
+        if (state.view === "starred") render(); // the file leaves this page
     }, file.starred ? "star on" : "star");
+    return button;
 }
 
 /** A table of files with tick boxes. Returns the bulk action bar and the table. */
@@ -774,8 +797,11 @@ async function loadNotifications() {
     try {
         const data = await api("/notifications");
         const bell = document.getElementById("bell");
-        bell.querySelector(".bell-count")?.remove();
-        if (data.unread) bell.append(h("span", { class: "bell-count" }, data.unread > 9 ? "9+" : data.unread));
+        let badge = bell.querySelector(".bell-count");
+        const text = data.unread > 9 ? "9+" : String(data.unread);
+        if (!data.unread) badge?.remove();
+        else if (!badge) bell.append(h("span", { class: "bell-count" }, text));
+        else if (badge.textContent !== text) badge.textContent = text;
         bell.title = data.unread ? `${data.unread} new notification(s)` : "Notifications";
         return data;
     } catch (error) {
@@ -932,6 +958,7 @@ async function profile() {
         form.append("file", blob, "avatar.jpg");
         if (await act(() => api("/profile/avatar", { method: "POST", form }), "Profile photo updated")) {
             state.avatarV = Date.now();
+            sessionStorage.setItem("cv-avatar-v", state.avatarV);
             render();
         }
     } });
@@ -942,6 +969,7 @@ async function profile() {
         });
         if (ok && await act(() => api("/profile/avatar", { method: "DELETE" }), "Profile photo removed")) {
             state.avatarV = Date.now();
+            sessionStorage.setItem("cv-avatar-v", state.avatarV);
             render();
         }
     };
@@ -985,16 +1013,36 @@ async function profile() {
 
 // ---------- shell ----------
 
+/** Small copies kept for this tab so a refresh can paint the header and storage at once. */
+function remember(key, value) {
+    try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
+function recall(key) {
+    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+}
+
+let shownHeader = "";
+
 function renderHeader() {
     const me = state.profile;
     if (!me) return;
+    const signature = JSON.stringify([me.userName, me.email, me.hasAvatar, state.avatarV]);
+    if (signature === shownHeader) return;
+    shownHeader = signature;
     document.getElementById("userChip").replaceChildren(avatar(me, 44), h("div", {}, h("b", {}, me.userName), h("small", {}, me.email)));
 }
 
+const navButtons = new Map();
+
 function renderNav() {
-    document.getElementById("nav").replaceChildren(...NAV.map(([key, label, iconName]) =>
-        h("button", { class: `tile ${state.view === key ? "active" : ""}`, onclick: () => { state.folderId = null; clearFilters(); go(key); } },
-            h("span", { class: "box" }, icon(iconName)), label)));
+    if (!navButtons.size) {
+        for (const [key, label, iconName] of NAV) {
+            navButtons.set(key, h("button", { class: "tile", onclick: () => { state.folderId = null; clearFilters(); go(key); } },
+                h("span", { class: "box" }, icon(iconName)), label));
+        }
+        document.getElementById("nav").replaceChildren(...navButtons.values());
+    }
+    navButtons.forEach((button, key) => button.classList.toggle("active", state.view === key));
 }
 
 function clearFilters() {
@@ -1010,13 +1058,24 @@ function go(view, keepFilters = false) {
     render();
 }
 
+let shownPage = "";
+
+/** Grey placeholder blocks, used only when there is nothing on screen yet. */
+const skeleton = () => h("div", { class: "skeleton", "aria-label": "Loading" },
+    h("i", { class: "title-line" }), h("i", {}), h("i", {}), h("i", {}));
+
 async function render() {
     const token = ++renderToken;
     renderNav();
-    viewEl.replaceChildren(h("div", { class: "loading" }, "Loading..."));
+    if (!viewEl.firstChild) viewEl.replaceChildren(skeleton());
+    const page = [state.view, state.folderId, state.sharedTab, state.kind].join("|");
     try {
         const node = await views[state.view]();
-        if (token === renderToken) viewEl.replaceChildren(node);
+        if (token !== renderToken) return;
+        // animate only when moving to another page; updating the same page swaps silently
+        if (page !== shownPage) node.classList.add("view-enter");
+        shownPage = page;
+        viewEl.replaceChildren(node);
     } catch (error) {
         if (token === renderToken) viewEl.replaceChildren(empty("file", error.message));
     }
@@ -1052,7 +1111,7 @@ kindEl.addEventListener("change", () => {
 
 document.getElementById("logout").addEventListener("click", async event => {
     event.preventDefault();
-    try { await api("/auth/logout", { method: "POST" }); } finally { window.location.href = "/index.html"; }
+    try { await api("/auth/logout", { method: "POST" }); } finally { sessionStorage.clear(); window.location.href = "/index.html"; }
 });
 
 // drag and drop upload
@@ -1068,14 +1127,22 @@ window.addEventListener("drop", e => {
 });
 
 (async function start() {
+    const fromHash = location.hash.slice(1);
+    if (views[fromHash]) state.view = fromHash;
+    state.profile = recall("cv-profile");
+    state.stats = recall("cv-stats");
+    renderNav();
+    renderHeader();
+    renderSide();
+    viewEl.replaceChildren(skeleton());
     try {
         state.profile = await api("/profile");
     } catch {
         return;
     }
+    remember("cv-profile", state.profile);
     renderHeader();
-    const fromHash = location.hash.slice(1);
-    if (views[fromHash]) state.view = fromHash;
+    // the saved numbers may be old: refresh them before the dashboard uses them
     await loadStats();
     render();
     loadNotifications();

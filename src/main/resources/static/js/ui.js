@@ -46,11 +46,17 @@ export function h(tag, attrs = {}, ...children) {
     return el;
 }
 
+/** Fades an element out, then removes it. */
+function leave(el) {
+    el.classList.add("leaving");
+    setTimeout(() => el.remove(), 200);
+}
+
 export function toast(message, kind = "info") {
     const box = document.getElementById("toasts");
     const el = h("div", { class: `toast ${kind}` }, message);
     box.append(el);
-    setTimeout(() => el.remove(), 4200);
+    setTimeout(() => leave(el), 4200);
 }
 
 /**
@@ -60,7 +66,7 @@ export function toast(message, kind = "info") {
 export function modal({ title, content, buttons = [], wide = false, className = "", onClose }) {
     const overlay = h("div", { class: "overlay" });
     const close = () => {
-        overlay.remove();
+        leave(overlay);
         document.removeEventListener("keydown", onKey);
         if (onClose) onClose();
     };

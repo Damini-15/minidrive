@@ -89,3 +89,16 @@ Keeping old versions means storing a full extra copy of a file each time it chan
 - **Why:** login sessions were kept only in memory, so every restart logged everyone out.
 - **How:** `server.servlet.session.persistent=true` makes the built-in Tomcat server save sessions to disk when the app stops and load them when it starts. Sessions still expire after 30 minutes of inactivity.
 - **Files:** `application.properties`
+
+---
+
+## 14. Smooth, no-blink interface
+- **Why:** the page showed "Loading..." and redrew everything after each action, so it flickered.
+- **How:**
+  - The old content stays on screen until the new content is ready (no "Loading..." flash).
+  - Only what changed is redrawn: the sidebar, header, storage panel and bell are left alone if nothing is different. Clicking a star changes only that button.
+  - Thumbnails already downloaded are reused, so pictures do not flash.
+  - After a refresh, the header and storage numbers are painted at once from `sessionStorage` (cleared on logout), then updated from the server.
+  - Gentle fade and slide animations, softer shadows and borders; users with "reduce motion" see none.
+  - Login errors show inside the form instead of a pop-up.
+- **Files:** `js/app.js`, `js/ui.js`, `script.js`, `dashboard.css`, `style.css`, the HTML pages

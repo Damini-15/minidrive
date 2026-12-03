@@ -2,7 +2,6 @@
    GOOGLE FONT
 ================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 
 
 /* ================================
@@ -2863,4 +2862,13 @@ footer::before {
     box-shadow:
         0 0 0 3px
         rgba(75,63,168,0.10);
+}
+/* ========== polish: smooth movement ========== */
+@view-transition { navigation: auto; }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+.form-error { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: #ffe9ec; color: #b4263d; font-size: 13px; animation: settle .3s ease both; }
+@keyframes settle { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    html { scroll-behavior: auto !important; }
 }
