@@ -53,8 +53,8 @@ Newest changes are added at the bottom.
 
 ---
 
-## Why file versions were not added
-Keeping old versions means storing a full extra copy of a file each time it changes. It uses more **cloud storage** (not much server memory). If asked: it can be made reasonable by keeping only the last 3 versions, counting them in the user's quota, and skipping identical files using the SHA-256 hash.
+## A note on file versions and storage
+Keeping old versions means storing extra copies, so versions were first left out. They were added later with three limits to control that cost (see entry 16).
 
 
 ---
@@ -110,3 +110,17 @@ Keeping old versions means storing a full extra copy of a file each time it chan
 - **Cause:** these requests reply "204 No Content" (success with an empty body), and the page read the empty reply as a failure.
 - **Fix:** treat an empty reply as success.
 - **Files:** `js/app.js` (`act`)
+
+---
+
+## 16. File versions (with 3 limits)
+- **For the user:** upload a file with the same name as one you already have and the app asks: **New version** or **Keep both**. A file with more than one version shows a small **v2 / v3** tag. Clicking it opens the history, where you can download an old version, restore it, or upload another. Only the owner sees the history; people you shared with always get the current version.
+- **Why:** if you upload a wrong or older draft over your work, you can get the earlier one back.
+- **The 3 limits (so storage is not wasted):**
+  1. **Only 3 versions are kept** (the current one and 2 older). A 4th upload deletes the oldest from S3 and the database. Setting: `app.versions.max=3`.
+  2. **Old versions count in the user's storage quota.** The storage panel shows them as "Old versions", and an upload that would cross the quota is refused.
+  3. **Identical content is never saved twice.** The SHA-256 hash (a fingerprint of the file's bytes) is compared with the current and older versions.
+- **How it is made:** the `files` row always holds the current version; a new table `file_versions` holds only the older ones. Each upload gets its own S3 key, so nothing is overwritten. Uploading a new version moves the current copy's details into `file_versions` and points the file at the new copy. Restore swaps an old copy back to current (it gets the next version number), so it uses no extra space.
+- **Also handled:** search reads the current version's text; deleting a file permanently (or the 30-day trash job) removes all its versions; a new version must be the same file type.
+- **If asked "is this wasteful?":** at most 3 copies per file, only for files the user chose to update, charged to that user's own quota. It uses cloud storage, not server memory.
+- **Files:** `FileVersion`, `FileVersionRepository`, `FileVersionService`, `FileVersionController`, `File`, `FileService`, `StorageService`, `Dtos`, `application.properties`, `js/app.js`, `dashboard.css`

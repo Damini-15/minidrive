@@ -15,7 +15,7 @@ const NAV = [
 ];
 const PERMISSION_LABEL = { VIEW: "View only", DOWNLOAD: "Download", RESHARE: "Re-share" };
 const SEGMENT_COLORS = {
-    images: "#ffb26b", pdf: "#5bd0e8", word: "#7c8cfa", other: "#b8c4ff", trash: "#fb8a8a",
+    images: "#ffb26b", pdf: "#5bd0e8", word: "#7c8cfa", other: "#b8c4ff", trash: "#fb8a8a", versions: "#a78bfa",
 };
 
 const state = {
@@ -68,7 +68,7 @@ function avatar(user, size = 40) {
 
 function fileThumb(file, cls = "thumb") {
     const box = h("div", { class: `${cls} kind-${file.kind}` }, icon(file.kind === "images" ? "image" : "file"));
-    if (file.kind === "images" || file.kind === "pdf") showPicture(box, `/api/files/${file.id}/thumbnail`);
+    if (file.kind === "images" || file.kind === "pdf") showPicture(box, `/api/files/${file.id}/thumbnail?v=${file.version}`);
     return box;
 }
 
@@ -424,14 +424,59 @@ function cropPhoto(file) {
 
 // ---------- uploads ----------
 
+/** The user's own file with this name in the folder being uploaded to, if there is one. */
+async function sameName(name, folderId) {
+    const list = await api(`/files${folderId ? `?folderId=${folderId}` : ""}`).catch(() => []);
+    return list.find(f => f.name.toLowerCase() === name.toLowerCase());
+}
+
+/** Resolves to "version", "both" or null (cancelled). */
+function askSameName(name) {
+    return new Promise(resolve => {
+        let choice = null;
+        modal({
+            title: "File already exists",
+            content: h("p", {}, `You already have "${name}" here. Save this upload as a new version of it, or keep both as separate files?`),
+            buttons: [
+                { label: "Keep both", kind: "ghost", onClick: () => { choice = "both"; } },
+                { label: "New version", kind: "primary", onClick: () => { choice = "version"; } },
+            ],
+            onClose: () => resolve(choice),
+        });
+    });
+}
+
+async function uploadVersion(target, file) {
+    const form = new FormData();
+    form.append("file", file);
+    toast(`Uploading a new version of ${target.name}...`);
+    try {
+        const { version } = await api(`/files/${target.id}/versions`, { method: "POST", form });
+        toast(`${target.name} saved as version ${version}`, "success");
+        return true;
+    } catch (e) {
+        toast(e.message, "error");
+        return false;
+    }
+}
+
 async function uploadFiles(list) {
     for (const file of list) {
         const ext = file.name.split(".").pop().toLowerCase();
         if (!ALLOWED.includes(ext)) { toast(`${file.name}: only PDF, DOCX, JPG, JPEG and PNG files are allowed`, "error"); continue; }
         if (file.size > MAX_BYTES) { toast(`${file.name}: files can be at most ${fmtSize(MAX_BYTES)}`, "error"); continue; }
+        const folderId = state.view === "files" ? state.folderId : null;
+        const existing = await sameName(file.name, folderId);
+        if (existing) {
+            const choice = await askSameName(existing.name);
+            if (!choice) continue;
+            if (choice === "version") { await uploadVersion(existing, file); continue; }
+        }
         const form = new FormData();
         form.append("file", file);
-        if (state.view === "files" && state.folderId) form.append("folderId", state.folderId);
+        if (folderId) form.append("folderId", folderId);
+        // "Keep both" was already chosen, so there is no need to warn about identical content again
+        if (existing) form.append("allowDuplicate", "true");
         toast(`Uploading ${file.name}...`);
         try {
             await api("/files/upload", { method: "POST", form });
@@ -447,13 +492,55 @@ async function uploadFiles(list) {
     refresh();
 }
 
+// ---------- version history ----------
+
+function openVersions(file) {
+    const list = h("div", { class: "access versions" });
+    const load = async () => {
+        const versions = await api(`/files/${file.id}/versions`).catch(e => { toast(e.message, "error"); return []; });
+        list.replaceChildren(...versions.map(v => h("div", { class: "version-row" },
+            h("div", {},
+                h("b", {}, `Version ${v.version}`),
+                h("small", { class: "muted" }, `${fmtDate(v.uploadedAt)} · ${fmtSize(v.size)}`)),
+            v.current ? h("span", { class: "badge" }, "Current") : h("div", { class: "row" },
+                h("a", { class: "link", href: `/api/files/${file.id}/versions/${v.id}/download`, download: file.name }, "Download"),
+                h("button", { class: "link", type: "button", onclick: async () => {
+                    if (await act(() => api(`/files/${file.id}/versions/${v.id}/restore`, { method: "POST" }), `Version ${v.version} restored`)) {
+                        load();
+                        refresh();
+                    }
+                } }, "Restore")))));
+    };
+    const input = h("input", { type: "file", accept: `.${file.name.split(".").pop()}`, hidden: true });
+    input.addEventListener("change", async () => {
+        const chosen = input.files[0];
+        input.value = "";
+        if (!chosen) return;
+        if (chosen.size > MAX_BYTES) { toast(`${chosen.name}: files can be at most ${fmtSize(MAX_BYTES)}`, "error"); return; }
+        if (await uploadVersion(file, chosen)) { load(); refresh(); }
+    });
+    modal({
+        title: `Versions of "${file.name}"`,
+        content: h("div", {},
+            h("p", { class: "muted" }, "The 3 newest versions are kept. Older versions count towards your storage."),
+            list, input,
+            h("button", { class: "btn btn-ghost", type: "button", style: "margin-top:14px", onclick: () => input.click() },
+                icon("upload"), "Upload new version")),
+    });
+    load();
+}
+
+const versionTag = file => file.permission === "OWNER" && file.version > 1 && h("button", {
+    class: "badge version-tag", type: "button", title: "Version history", onclick: () => openVersions(file),
+}, `v${file.version}`);
+
 // ---------- side panel (storage) ----------
 
 function donut(stats) {
     const radius = 78;
     const circumference = 2 * Math.PI * radius;
     const parts = stats.breakdown.map(b => ({ key: b.key, bytes: b.bytes }));
-    parts.push({ key: "trash", bytes: stats.trashBytes });
+    parts.push({ key: "trash", bytes: stats.trashBytes }, { key: "versions", bytes: stats.versionBytes });
     const total = stats.quotaBytes;
     let offset = 0;
     const NS = "http://www.w3.org/2000/svg";
@@ -491,6 +578,7 @@ function renderSide() {
     const rows = [
         ...stats.breakdown.map(b => [b.key, b.label, b.bytes]),
         ["trash", "Trash", stats.trashBytes],
+        ...(stats.versionBytes ? [["versions", "Old versions", stats.versionBytes]] : []),
     ];
 
     sideEl.replaceChildren(
@@ -576,7 +664,7 @@ async function dashboard() {
 
 function thumbInto(file) {
     const holder = h("div", { style: "display:contents" }, icon(file.kind === "images" ? "image" : "file"));
-    if (file.kind === "images" || file.kind === "pdf") showPicture(holder, `/api/files/${file.id}/thumbnail`);
+    if (file.kind === "images" || file.kind === "pdf") showPicture(holder, `/api/files/${file.id}/thumbnail?v=${file.version}`);
     return holder;
 }
 
@@ -711,6 +799,7 @@ function fileTable(list) {
                 h("div", { class: "title" },
                     h("b", { title: f.name, onclick: () => previewFile(f) }, f.name),
                     f.snippet && h("small", { class: "snippet", title: f.snippet }, `…${f.snippet}…`)),
+                versionTag(f),
                 f.permission !== "OWNER" && h("span", { class: "badge shared-pill" }, `From ${f.ownerName}`),
                 f.sharedCount > 0 && h("span", { class: "badge shared-pill" }, "Shared")),
             h("span", { class: "muted" }, f.type),
