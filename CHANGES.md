@@ -82,3 +82,10 @@ Keeping old versions means storing a full extra copy of a file each time it chan
 - The star moved into the row's button group so all stars line up in one column.
 - **Files:** `js/app.js` (`fileTable`, `fileActions`), `dashboard.css`
 
+
+---
+
+## 13. Stay logged in after restarting the app
+- **Why:** login sessions were kept only in memory, so every restart logged everyone out.
+- **How:** `server.servlet.session.persistent=true` makes the built-in Tomcat server save sessions to disk when the app stops and load them when it starts. Sessions still expire after 30 minutes of inactivity.
+- **Files:** `application.properties`
