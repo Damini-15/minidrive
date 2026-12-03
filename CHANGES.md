@@ -73,3 +73,12 @@ Keeping old versions means storing a full extra copy of a file each time it chan
 - **For the user:** the bell shows a red number when someone shares a file with you or changes your access. Clicking it lists the messages and marks them read. Activity history is still available from the same box.
 - **How:** a new table `notifications`. Sharing a file adds a row for the receiver. The page asks the server every 30 seconds (this is called *polling*). Instant push using WebSockets would be a possible improvement.
 - **Files:** `Notification`, `NotificationRepository`, `NotificationService`, `FileShareService`, `AccountController`, `js/app.js`, `dashboard.css`
+
+---
+
+## 12. Cleaner selection and star buttons
+- Tick boxes are hidden until you click **Select files**; **Cancel** leaves selection mode. In that mode, clicking anywhere on a row ticks it.
+- Custom-styled round-corner tick boxes, and the selected colour now covers the whole row.
+- The star moved into the row's button group so all stars line up in one column.
+- **Files:** `js/app.js` (`fileTable`, `fileActions`), `dashboard.css`
+
