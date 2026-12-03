@@ -141,6 +141,7 @@ public class FileService {
                 permission.name(),
                 sharedCount,
                 shareId,
+                permission == Permission.OWNER && file.isStarred(),
                 null);
     }
 
@@ -421,6 +422,82 @@ public class FileService {
         File file = owned(id, user);
         file.setFolder(folderId == null ? null : ownedFolder(folderId, user));
         fileRepository.save(file);
+    }
+
+    public void setStarred(Long id, String email, boolean starred) {
+        File file = owned(id, user(email));
+        file.setStarred(starred);
+        fileRepository.save(file);
+    }
+
+    public List<FileDto> starred(String email) {
+        User user = user(email);
+        Map<Long, Long> counts = sharedCounts(user);
+        return fileRepository.findByUserIdAndIsDeletedFalse(user.getId()).stream()
+                .filter(File::isStarred)
+                .sorted(Comparator.comparing(File::getCreatedAt).reversed())
+                .map(f -> dto(f, Permission.OWNER, counts.getOrDefault(f.getId(), 0L), null))
+                .toList();
+    }
+
+    // ---------- bulk actions ----------
+
+    private static final int MAX_BULK = 50;
+
+    /**
+     * Loads every selected file and checks the user's permission on all of them first, so a bulk
+     * action either applies to the whole selection or to none of it.
+     */
+    public List<File> selection(List<Long> ids, String email, Permission needed) {
+        if (ids == null || ids.isEmpty()) {
+            throw ApiException.badRequest("Select at least one file");
+        }
+        if (ids.size() > MAX_BULK) {
+            throw ApiException.badRequest("Select at most " + MAX_BULK + " files at a time");
+        }
+        User user = user(email);
+        return ids.stream().distinct().map(id -> {
+            File file = accessible(id, user, needed);
+            if (deleted(file)) {
+                throw ApiException.badRequest("'" + file.getFileName() + "' is in the trash");
+            }
+            return file;
+        }).toList();
+    }
+
+    public int trashMany(List<Long> ids, String email) {
+        List<File> files = selection(ids, email, Permission.OWNER);
+        files.forEach(f -> softDelete(f.getId(), email));
+        return files.size();
+    }
+
+    public int moveMany(List<Long> ids, String email, Long folderId) {
+        List<File> files = selection(ids, email, Permission.OWNER);
+        Folder folder = folderId == null ? null : ownedFolder(folderId, user(email));
+        files.forEach(f -> f.setFolder(folder));
+        fileRepository.saveAll(files);
+        return files.size();
+    }
+
+    /** Writes the files into a ZIP, holding only one file in memory at a time. */
+    public void writeZip(List<File> files, String email, java.io.OutputStream out) throws IOException {
+        User user = user(email);
+        java.util.Set<String> used = new java.util.HashSet<>();
+        try (var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (File file : files) {
+                String name = file.getFileName();
+                int dot = name.lastIndexOf('.');
+                for (int n = 2; !used.add(name.toLowerCase(Locale.ROOT)); n++) {
+                    String original = file.getFileName();
+                    name = dot < 0 ? original + " (" + n + ")"
+                            : original.substring(0, dot) + " (" + n + ")" + original.substring(dot);
+                }
+                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.write(s3Service.downloadFile(file.getFilePath()));
+                zip.closeEntry();
+                activityService.log(user, "DOWNLOAD", file.getFileName(), "in a ZIP");
+            }
+        }
     }
 
     public void softDelete(Long id, String email) {

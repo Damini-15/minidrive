@@ -68,6 +68,44 @@ public class FileController {
         return fileService.trash(authentication.getName());
     }
 
+    @GetMapping("/starred")
+    public List<FileDto> starred(Authentication authentication) {
+        return fileService.starred(authentication.getName());
+    }
+
+    @PatchMapping("/{id}/star")
+    public ResponseEntity<Void> star(@PathVariable Long id,
+                                     @RequestBody com.example.minidrive.dto.Dtos.StarRequest request,
+                                     Authentication authentication) {
+        fileService.setStarred(id, authentication.getName(), request.starred());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/bulk/trash")
+    public Map<String, Integer> bulkTrash(@RequestBody com.example.minidrive.dto.Dtos.BulkRequest request,
+                                          Authentication authentication) {
+        return Map.of("count", fileService.trashMany(request.ids(), authentication.getName()));
+    }
+
+    @PostMapping("/bulk/move")
+    public Map<String, Integer> bulkMove(@RequestBody com.example.minidrive.dto.Dtos.BulkRequest request,
+                                         Authentication authentication) {
+        return Map.of("count", fileService.moveMany(request.ids(), authentication.getName(), request.folderId()));
+    }
+
+    @PostMapping("/bulk/download")
+    public void bulkDownload(@RequestBody com.example.minidrive.dto.Dtos.BulkRequest request,
+                             Authentication authentication,
+                             jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        // all permissions are checked before the first byte is sent
+        var files = fileService.selection(request.ids(), authentication.getName(),
+                com.example.minidrive.entity.Permission.DOWNLOAD);
+        response.setContentType("application/zip");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename("cloudvault-files.zip").build().toString());
+        fileService.writeZip(files, authentication.getName(), response.getOutputStream());
+    }
+
     @GetMapping("/shared-by-me")
     public List<com.example.minidrive.dto.Dtos.SharedByMeDto> sharedByMe(Authentication authentication) {
         return fileService.sharedByMe(authentication.getName());

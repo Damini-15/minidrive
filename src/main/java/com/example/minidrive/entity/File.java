@@ -49,6 +49,18 @@ public class File {
     @Column(name = "deleted_at")
     private Date deletedAt;
 
+    /** Marked as a favourite by the owner. Null for files saved before this existed. */
+    @Column(name = "starred")
+    private Boolean starred;
+
+    public boolean isStarred() {
+        return Boolean.TRUE.equals(starred);
+    }
+
+    public void setStarred(boolean starred) {
+        this.starred = starred;
+    }
+
     @Column(name = "content_hash", length = 64)
     private String contentHash;
 

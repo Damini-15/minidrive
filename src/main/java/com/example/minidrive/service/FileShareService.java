@@ -20,16 +20,19 @@ public class FileShareService {
     private final UserRepository userRepository;
     private final FileService fileService;
     private final ActivityService activityService;
+    private final NotificationService notificationService;
 
     public FileShareService(
             FileShareRepository fileShareRepository,
             UserRepository userRepository,
             FileService fileService,
-            ActivityService activityService) {
+            ActivityService activityService,
+            NotificationService notificationService) {
         this.fileShareRepository = fileShareRepository;
         this.userRepository = userRepository;
         this.fileService = fileService;
         this.activityService = activityService;
+        this.notificationService = notificationService;
     }
 
     public ShareDto share(Long fileId, String actorEmail, String recipientEmail, String permissionName) {
@@ -58,11 +61,21 @@ public class FileShareService {
         FileShare share = fileShareRepository
                 .findByFileIdAndSharedWithUserId(fileId, recipient.getId())
                 .orElseGet(FileShare::new);
+        boolean isNew = share.getId() == null;
+        boolean changed = !granted.name().equals(share.getPermission());
         share.setFile(file);
         share.setSharedWithUser(recipient);
         share.setSharedBy(actor);
         share.setPermission(granted.name());
         share = fileShareRepository.save(share);
+
+        // sharing again with the same access is not news
+        if (changed) {
+            String who = FileService.displayName(actor);
+            notificationService.notify(recipient, isNew
+                    ? who + " shared \"" + file.getFileName() + "\" with you"
+                    : who + " changed your access to \"" + file.getFileName() + "\"");
+        }
 
         activityService.log(actor, "SHARE", file.getFileName(),
                 "with " + recipient.getEmail() + " (" + granted.name().toLowerCase(Locale.ROOT) + ")");

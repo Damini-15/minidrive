@@ -23,12 +23,13 @@ public final class Dtos {
             String permission,
             long sharedCount,
             Long shareId,
+            boolean starred,
             String snippet) {
 
         /** Copy of this file carrying the piece of text that matched a search. */
         public FileDto withSnippet(String text) {
             return new FileDto(id, name, type, kind, size, createdAt, deletedAt, purgeAt, folderId,
-                    ownerName, ownerEmail, permission, sharedCount, shareId, text);
+                    ownerName, ownerEmail, permission, sharedCount, shareId, starred, text);
         }
     }
 
@@ -46,6 +47,18 @@ public final class Dtos {
     }
 
     public record LinkPasswordRequest(String password) {
+    }
+
+    public record NotificationDto(Long id, String message, boolean read, String createdAt) {
+    }
+
+    public record NotificationList(long unread, java.util.List<NotificationDto> items) {
+    }
+
+    public record StarRequest(boolean starred) {
+    }
+
+    public record BulkRequest(java.util.List<Long> ids, Long folderId) {
     }
 
     public record FolderDto(Long id, String name, String createdAt, long fileCount) {

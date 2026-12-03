@@ -31,16 +31,19 @@ public class AccountController {
     private final ProfileService profileService;
     private final ActivityService activityService;
     private final FileService fileService;
+    private final com.example.minidrive.service.NotificationService notificationService;
 
     public AccountController(
             StorageService storageService,
             ProfileService profileService,
             ActivityService activityService,
-            FileService fileService) {
+            FileService fileService,
+            com.example.minidrive.service.NotificationService notificationService) {
         this.storageService = storageService;
         this.profileService = profileService;
         this.activityService = activityService;
         this.fileService = fileService;
+        this.notificationService = notificationService;
     }
 
     @GetMapping("/storage")
@@ -86,6 +89,17 @@ public class AccountController {
                 .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePrivate())
                 .contentType(MediaType.parseMediaType(profileService.avatarType(id)))
                 .body(data);
+    }
+
+    @GetMapping("/notifications")
+    public com.example.minidrive.dto.Dtos.NotificationList notifications(Authentication authentication) {
+        return notificationService.latest(fileService.user(authentication.getName()));
+    }
+
+    @PostMapping("/notifications/read")
+    public Map<String, String> readNotifications(Authentication authentication) {
+        notificationService.markAllRead(fileService.user(authentication.getName()));
+        return Map.of("message", "Marked as read");
     }
 
     @GetMapping("/activity")
