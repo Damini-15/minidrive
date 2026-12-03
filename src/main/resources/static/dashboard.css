@@ -383,13 +383,34 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .share-page a.btn { display: inline-flex; margin-top: 18px; text-decoration: none; }
 
 /* ---------- selection, stars, notifications ---------- */
-.tr.mine { min-width: 830px; grid-template-columns: 18px minmax(280px, 3fr) 50px 70px 100px 200px; }
+/* rows run edge to edge so the selected colour covers the whole row */
+.table.mine-table { padding: 6px 0; }
+.tr.mine { min-width: 710px; grid-template-columns: minmax(180px, 3fr) 50px 70px 100px 222px; gap: 12px; padding-left: 20px; padding-right: 20px; }
+.tr.mine > input { display: none; }
+.selecting .tr.mine { min-width: 742px; grid-template-columns: 20px minmax(180px, 3fr) 50px 70px 100px 222px; }
+.selecting .tr.mine > input { display: block; }
+.selecting .tr.mine:not(.th) { cursor: pointer; }
 .tr.mine .name .title { flex: 0 1 auto; }
-.tr input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.tr.mine .acts { gap: 1px; }
+.tr.mine .ibtn, .tr.mine .slot { width: 30px; height: 30px; flex: none; }
+.tr input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; cursor: pointer;
+    border: 2px solid #c9c6e8; border-radius: 7px; background: #fff center / 14px no-repeat; transition: background-color .15s, border-color .15s;
+}
+.tr input[type="checkbox"]:hover { border-color: var(--primary); }
+.tr input[type="checkbox"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tr input[type="checkbox"]:checked {
+    background-color: var(--primary); border-color: var(--primary);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E");
+}
+.tr input[type="checkbox"]:indeterminate {
+    background-color: var(--primary); border-color: var(--primary);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='white' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
 .tr.selected { background: var(--lavender); }
+.select-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.bulk-bar .cancel { margin-left: auto; }
 .bulk-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--primary-soft); border-radius: 14px; padding: 10px 16px; margin-bottom: 14px; }
-.bulk-bar.hidden { display: none; }
-.ibtn.star { flex: none; color: var(--muted); }
 .ibtn.star.on { color: #f5a623; }
 .ibtn.star.on svg { fill: currentColor; }
 .bell-count { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 600; line-height: 18px; }

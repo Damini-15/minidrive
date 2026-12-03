@@ -142,13 +142,15 @@ async function trashFile(file) {
 }
 
 function fileActions(file) {
+    const slot = () => h("span", { class: "slot" }); // keeps columns aligned when a button is not allowed
     return h("div", { class: "acts" },
+        can(file, "OWNER") ? starButton(file) : slot(),
         ibtn("eye", "Preview", () => previewFile(file)),
-        can(file, "DOWNLOAD") && ibtn("download", "Download", () => downloadFile(file)),
-        can(file, "RESHARE") && ibtn("share", "Share", () => openShare(file)),
-        can(file, "OWNER") && ibtn("edit", "Rename", () => renameFile(file)),
-        can(file, "OWNER") && ibtn("move", "Move to folder", () => moveFile(file)),
-        can(file, "OWNER") && ibtn("trash", "Delete", () => trashFile(file), "danger"));
+        can(file, "DOWNLOAD") ? ibtn("download", "Download", () => downloadFile(file)) : slot(),
+        can(file, "RESHARE") ? ibtn("share", "Share", () => openShare(file)) : slot(),
+        can(file, "OWNER") ? ibtn("edit", "Rename", () => renameFile(file)) : slot(),
+        can(file, "OWNER") ? ibtn("move", "Move to folder", () => moveFile(file)) : slot(),
+        can(file, "OWNER") ? ibtn("trash", "Delete", () => trashFile(file), "danger") : slot());
 }
 
 // ---------- public links ----------
@@ -630,7 +632,9 @@ function starButton(file) {
 /** A table of files with tick boxes. Returns the bulk action bar and the table. */
 function fileTable(list) {
     const selected = new Map();
-    const bar = h("div", { class: "bulk-bar hidden" });
+    let selecting = false;
+    let table;
+    const bar = h("div", {});
     const boxes = [];
     const all = h("input", { type: "checkbox", "aria-label": "Select all files" });
 
@@ -638,15 +642,26 @@ function fileTable(list) {
         const chosen = [...selected.values()];
         const ids = chosen.map(f => f.id);
         const owned = chosen.every(f => f.permission === "OWNER");
-        bar.classList.toggle("hidden", !chosen.length);
+        table.classList.toggle("selecting", selecting);
         all.checked = chosen.length === list.length;
         all.indeterminate = chosen.length > 0 && chosen.length < list.length;
+        if (!selecting) {
+            bar.className = "select-row";
+            bar.replaceChildren(h("button", { class: "btn btn-ghost", type: "button", onclick: () => setMode(true) }, "Select files"));
+            return;
+        }
+        const none = !chosen.length;
+        bar.className = "bulk-bar";
         bar.replaceChildren(
-            h("b", {}, `${chosen.length} selected`),
-            chosen.every(f => can(f, "DOWNLOAD")) && h("button", { class: "btn btn-ghost", onclick: () => downloadZip(ids) }, icon("download"), "Download ZIP"),
-            owned && h("button", { class: "btn btn-ghost", onclick: () => moveMany(ids) }, icon("move"), "Move"),
-            owned && h("button", { class: "btn btn-danger", onclick: () => trashMany(ids) }, icon("trash"), "Delete"),
-            h("button", { class: "link", onclick: () => setAll(false) }, "Clear"));
+            h("b", {}, none ? "Select files" : `${chosen.length} selected`),
+            !none && chosen.every(f => can(f, "DOWNLOAD")) && h("button", { class: "btn btn-ghost", onclick: () => downloadZip(ids) }, icon("download"), "Download ZIP"),
+            !none && owned && h("button", { class: "btn btn-ghost", onclick: () => moveMany(ids) }, icon("move"), "Move"),
+            !none && owned && h("button", { class: "btn btn-danger", onclick: () => trashMany(ids) }, icon("trash"), "Delete"),
+            h("button", { class: "link cancel", type: "button", onclick: () => setMode(false) }, "Cancel"));
+    };
+    const setMode = on => {
+        selecting = on;
+        if (!on) setAll(false); else redraw();
     };
     const toggle = (file, box, row) => {
         if (box.checked) selected.set(file.id, file); else selected.delete(file.id);
@@ -666,7 +681,6 @@ function fileTable(list) {
                 h("div", { class: "title" },
                     h("b", { title: f.name, onclick: () => previewFile(f) }, f.name),
                     f.snippet && h("small", { class: "snippet", title: f.snippet }, `…${f.snippet}…`)),
-                f.permission === "OWNER" && starButton(f),
                 f.permission !== "OWNER" && h("span", { class: "badge shared-pill" }, `From ${f.ownerName}`),
                 f.sharedCount > 0 && h("span", { class: "badge shared-pill" }, "Shared")),
             h("span", { class: "muted" }, f.type),
@@ -674,13 +688,23 @@ function fileTable(list) {
             h("span", {}, fmtDate(f.createdAt)),
             fileActions(f));
         box.addEventListener("change", () => { toggle(f, box, row); redraw(); });
+        // while selecting, a click anywhere on the row ticks it
+        row.addEventListener("click", event => {
+            if (!selecting || event.target === box || event.target.closest("button")) return;
+            event.stopPropagation();
+            box.checked = !box.checked;
+            toggle(f, box, row);
+            redraw();
+        }, true);
         boxes.push({ file: f, box, row });
         return row;
     });
 
-    return [bar, h("div", { class: "table" },
+    table = h("div", { class: "table mine-table" },
         h("div", { class: "tr mine th" }, all, h("span", {}, "Name"), h("span", {}, "Type"), h("span", {}, "Size"), h("span", {}, "Uploaded"), h("span", {})),
-        rows)];
+        rows);
+    redraw();
+    return [bar, table];
 }
 
 async function downloadZip(ids) {
