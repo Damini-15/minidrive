@@ -638,27 +638,33 @@ function fileTable(list) {
     const boxes = [];
     const all = h("input", { type: "checkbox", "aria-label": "Select all files" });
 
+    // The bar's elements are created once and then only shown, hidden or re-labelled,
+    // so ticking more files changes the number without redrawing (and blinking) the buttons.
+    const selectedIds = () => [...selected.keys()];
+    const startButton = h("button", { class: "btn btn-ghost", type: "button", onclick: () => setMode(true) }, "Select files");
+    const label = h("b", {});
+    const zipButton = h("button", { class: "btn btn-ghost", type: "button", onclick: () => downloadZip(selectedIds()) }, icon("download"), "Download ZIP");
+    const moveButton = h("button", { class: "btn btn-ghost", type: "button", onclick: () => moveMany(selectedIds()) }, icon("move"), "Move");
+    const deleteButton = h("button", { class: "btn btn-danger", type: "button", onclick: () => trashMany(selectedIds()) }, icon("trash"), "Delete");
+    const cancelButton = h("button", { class: "link cancel", type: "button", onclick: () => setMode(false) }, "Cancel");
+
     const redraw = () => {
         const chosen = [...selected.values()];
-        const ids = chosen.map(f => f.id);
-        const owned = chosen.every(f => f.permission === "OWNER");
+        const some = chosen.length > 0;
         table.classList.toggle("selecting", selecting);
         all.checked = chosen.length === list.length;
-        all.indeterminate = chosen.length > 0 && chosen.length < list.length;
-        if (!selecting) {
-            bar.className = "select-row";
-            bar.replaceChildren(h("button", { class: "btn btn-ghost", type: "button", onclick: () => setMode(true) }, "Select files"));
-            return;
+        all.indeterminate = some && chosen.length < list.length;
+
+        const mode = selecting ? "bulk-bar" : "select-row";
+        if (bar.className !== mode) { // only when entering or leaving selection mode
+            bar.className = mode;
+            bar.replaceChildren(...(selecting ? [label, zipButton, moveButton, deleteButton, cancelButton] : [startButton]));
         }
-        const none = !chosen.length;
-        bar.className = "bulk-bar";
-        bar.replaceChildren(...[
-            h("b", {}, none ? "Select files" : `${chosen.length} selected`),
-            !none && chosen.every(f => can(f, "DOWNLOAD")) && h("button", { class: "btn btn-ghost", onclick: () => downloadZip(ids) }, icon("download"), "Download ZIP"),
-            !none && owned && h("button", { class: "btn btn-ghost", onclick: () => moveMany(ids) }, icon("move"), "Move"),
-            !none && owned && h("button", { class: "btn btn-danger", onclick: () => trashMany(ids) }, icon("trash"), "Delete"),
-            h("button", { class: "link cancel", type: "button", onclick: () => setMode(false) }, "Cancel"),
-        ].filter(Boolean));
+        label.textContent = some ? `${chosen.length} selected` : "Select files";
+        const owned = chosen.every(f => f.permission === "OWNER");
+        zipButton.classList.toggle("hidden", !(some && chosen.every(f => can(f, "DOWNLOAD"))));
+        moveButton.classList.toggle("hidden", !(some && owned));
+        deleteButton.classList.toggle("hidden", !(some && owned));
     };
     const setMode = on => {
         selecting = on;
