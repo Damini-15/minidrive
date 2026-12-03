@@ -32,6 +32,7 @@ public class StorageService {
     private final FileRepository fileRepository;
     private final FileShareRepository fileShareRepository;
     private final UserRepository userRepository;
+    private final com.example.minidrive.repository.FileVersionRepository versionRepository;
 
     @Value("${app.storage.quota-bytes}")
     private long quotaBytes;
@@ -39,21 +40,23 @@ public class StorageService {
     public StorageService(
             FileRepository fileRepository,
             FileShareRepository fileShareRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            com.example.minidrive.repository.FileVersionRepository versionRepository) {
         this.fileRepository = fileRepository;
         this.fileShareRepository = fileShareRepository;
         this.userRepository = userRepository;
+        this.versionRepository = versionRepository;
     }
 
     public long quotaBytes() {
         return quotaBytes;
     }
 
-    /** Bytes used, including files still in the trash. */
+    /** Bytes used, including files still in the trash and older versions. */
     public long usedBytes(User user) {
         return fileRepository.findByUserId(user.getId()).stream()
                 .mapToLong(f -> f.getFileSize() == null ? 0 : f.getFileSize())
-                .sum();
+                .sum() + versionRepository.totalSizeOf(user.getId());
     }
 
     public StorageStats stats(String email) {
@@ -64,7 +67,8 @@ public class StorageService {
         List<File> active = all.stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).toList();
         List<File> trashed = all.stream().filter(f -> Boolean.TRUE.equals(f.getIsDeleted())).toList();
 
-        long used = all.stream().mapToLong(this::size).sum();
+        long versionBytes = versionRepository.totalSizeOf(user.getId());
+        long used = all.stream().mapToLong(this::size).sum() + versionBytes;
         long trashBytes = trashed.stream().mapToLong(this::size).sum();
 
         Map<String, List<File>> byKind = active.stream()
@@ -91,7 +95,7 @@ public class StorageService {
         double percent = quotaBytes == 0 ? 0 : Math.min(100.0, used * 100.0 / quotaBytes);
 
         return new StorageStats(active.size(), used, quotaBytes, remaining, percent,
-                trashed.size(), trashBytes, sharedByMe, sharedWithMe, breakdown);
+                trashed.size(), trashBytes, versionBytes, sharedByMe, sharedWithMe, breakdown);
     }
 
     private long size(File file) {

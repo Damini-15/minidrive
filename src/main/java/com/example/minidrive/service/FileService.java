@@ -37,6 +37,7 @@ public class FileService {
     private final StorageService storageService;
     private final FileTextService fileTextService;
     private final com.example.minidrive.repository.ShareLinkRepository shareLinkRepository;
+    private final com.example.minidrive.repository.FileVersionRepository versionRepository;
 
     @Value("${app.trash.retention-days:30}")
     private int trashRetentionDays;
@@ -54,7 +55,8 @@ public class FileService {
             ThumbnailService thumbnailService,
             StorageService storageService,
             FileTextService fileTextService,
-            com.example.minidrive.repository.ShareLinkRepository shareLinkRepository) {
+            com.example.minidrive.repository.ShareLinkRepository shareLinkRepository,
+            com.example.minidrive.repository.FileVersionRepository versionRepository) {
         this.s3Service = s3Service;
         this.fileRepository = fileRepository;
         this.userRepository = userRepository;
@@ -65,6 +67,7 @@ public class FileService {
         this.storageService = storageService;
         this.fileTextService = fileTextService;
         this.shareLinkRepository = shareLinkRepository;
+        this.versionRepository = versionRepository;
     }
 
     // ---------- helpers ----------
@@ -142,6 +145,7 @@ public class FileService {
                 sharedCount,
                 shareId,
                 permission == Permission.OWNER && file.isStarred(),
+                file.getVersion(),
                 null);
     }
 
@@ -161,28 +165,8 @@ public class FileService {
     public FileDto upload(MultipartFile multipart, String email, Long folderId, boolean allowDuplicate) throws IOException {
         User user = user(email);
 
-        if (multipart == null || multipart.isEmpty()) {
-            throw ApiException.badRequest("Choose a file to upload");
-        }
-
+        validateUpload(multipart, multipart == null ? "" : multipart.getOriginalFilename());
         String name = cleanName(multipart.getOriginalFilename());
-        String ext = FileKind.extension(name);
-
-        if (!FileKind.ALLOWED_EXTENSIONS.contains(ext)) {
-            throw ApiException.badRequest("Unsupported file type. Allowed: PDF, DOCX, JPG, JPEG, PNG");
-        }
-        if (multipart.getSize() > maxUploadBytes) {
-            throw new ApiException(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
-                    "File is too large. Maximum size is " + (maxUploadBytes / (1024 * 1024)) + " MB");
-        }
-
-        byte[] head = new byte[8];
-        try (var in = multipart.getInputStream()) {
-            int read = in.read(head);
-            if (read < 4 || !FileKind.magicMatches(ext, head)) {
-                throw ApiException.badRequest("File content does not match its ." + ext + " extension");
-            }
-        }
 
         if (storageService.usedBytes(user) + multipart.getSize() > storageService.quotaBytes()) {
             throw new ApiException(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
@@ -217,7 +201,32 @@ public class FileService {
         return dto(file, Permission.OWNER, 0, null);
     }
 
-    private static String sha256(byte[] data) {
+    /** Rejects empty, unsupported, oversized or mislabelled files. */
+    void validateUpload(MultipartFile multipart, String original) throws IOException {
+        if (multipart == null || multipart.isEmpty()) {
+            throw ApiException.badRequest("Choose a file to upload");
+        }
+
+        String ext = FileKind.extension(cleanName(original));
+
+        if (!FileKind.ALLOWED_EXTENSIONS.contains(ext)) {
+            throw ApiException.badRequest("Unsupported file type. Allowed: PDF, DOCX, JPG, JPEG, PNG");
+        }
+        if (multipart.getSize() > maxUploadBytes) {
+            throw new ApiException(org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
+                    "File is too large. Maximum size is " + (maxUploadBytes / (1024 * 1024)) + " MB");
+        }
+
+        byte[] head = new byte[8];
+        try (var in = multipart.getInputStream()) {
+            int read = in.read(head);
+            if (read < 4 || !FileKind.magicMatches(ext, head)) {
+                throw ApiException.badRequest("File content does not match its ." + ext + " extension");
+            }
+        }
+    }
+
+    static String sha256(byte[] data) {
         try {
             byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(data);
             return java.util.HexFormat.of().formatHex(digest);
@@ -500,6 +509,13 @@ public class FileService {
         }
     }
 
+    private void deleteVersions(File file) {
+        versionRepository.findByFileIdOrderByVersionNoDesc(file.getId()).forEach(v -> {
+            s3Service.deleteFile(v.getFilePath());
+            versionRepository.delete(v);
+        });
+    }
+
     public void softDelete(Long id, String email) {
         User user = user(email);
         File file = owned(id, user);
@@ -532,6 +548,7 @@ public class FileService {
         }
         fileShareRepository.deleteAll(fileShareRepository.findByFileId(file.getId()));
         shareLinkRepository.deleteAll(shareLinkRepository.findByFileId(file.getId()));
+        deleteVersions(file);
         fileTextService.remove(file.getId());
         s3Service.deleteFile(file.getFilePath());
         fileRepository.delete(file);
@@ -551,6 +568,7 @@ public class FileService {
             try {
                 fileShareRepository.deleteAll(fileShareRepository.findByFileId(file.getId()));
                 shareLinkRepository.deleteAll(shareLinkRepository.findByFileId(file.getId()));
+                deleteVersions(file);
                 fileTextService.remove(file.getId());
                 s3Service.deleteFile(file.getFilePath());
                 fileRepository.delete(file);

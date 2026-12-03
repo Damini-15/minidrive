@@ -61,6 +61,30 @@ public class File {
         this.starred = starred;
     }
 
+    /** Number of the current version. Null for files saved before versions existed. */
+    @Column(name = "version_no")
+    private Integer versionNo;
+
+    /** When the current content was uploaded, if it has been replaced since the first upload. */
+    @Column(name = "content_updated_at")
+    private Date contentUpdatedAt;
+
+    public int getVersion() {
+        return versionNo == null ? 1 : versionNo;
+    }
+
+    public void setVersion(int version) {
+        this.versionNo = version;
+    }
+
+    public Date getContentUpdatedAt() {
+        return contentUpdatedAt;
+    }
+
+    public void setContentUpdatedAt(Date contentUpdatedAt) {
+        this.contentUpdatedAt = contentUpdatedAt;
+    }
+
     @Column(name = "content_hash", length = 64)
     private String contentHash;
 

@@ -24,12 +24,13 @@ public final class Dtos {
             long sharedCount,
             Long shareId,
             boolean starred,
+            int version,
             String snippet) {
 
         /** Copy of this file carrying the piece of text that matched a search. */
         public FileDto withSnippet(String text) {
             return new FileDto(id, name, type, kind, size, createdAt, deletedAt, purgeAt, folderId,
-                    ownerName, ownerEmail, permission, sharedCount, shareId, starred, text);
+                    ownerName, ownerEmail, permission, sharedCount, shareId, starred, version, text);
         }
     }
 
@@ -59,6 +60,10 @@ public final class Dtos {
     }
 
     public record BulkRequest(java.util.List<Long> ids, Long folderId) {
+    }
+
+    /** id is null for the current version. */
+    public record VersionDto(Long id, int version, long size, String uploadedAt, boolean current) {
     }
 
     public record FolderDto(Long id, String name, String createdAt, long fileCount) {
@@ -92,6 +97,7 @@ public final class Dtos {
             double usedPercent,
             long trashFiles,
             long trashBytes,
+            long versionBytes,
             long sharedByMe,
             long sharedWithMe,
             List<Bucket> breakdown) {
