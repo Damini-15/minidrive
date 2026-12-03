@@ -102,3 +102,11 @@ Keeping old versions means storing a full extra copy of a file each time it chan
   - Gentle fade and slide animations, softer shadows and borders; users with "reduce motion" see none.
   - Login errors show inside the form instead of a pop-up.
 - **Files:** `js/app.js`, `js/ui.js`, `script.js`, `dashboard.css`, `style.css`, the HTML pages
+
+---
+
+## 15. Fix: star colour and Move dialog
+- **Problem:** clicking a star saved it but the star did not turn yellow until refresh; the single-file Move dialog could stay open.
+- **Cause:** these requests reply "204 No Content" (success with an empty body), and the page read the empty reply as a failure.
+- **Fix:** treat an empty reply as success.
+- **Files:** `js/app.js` (`act`)

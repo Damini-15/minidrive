@@ -81,7 +81,7 @@ async function act(fn, success) {
     try {
         const result = await fn();
         if (success) toast(success, "success");
-        return result ?? true;
+        return result || true; // an empty reply (204 No Content) still means it worked
     } catch (error) {
         toast(error.message, "error");
         return false;
