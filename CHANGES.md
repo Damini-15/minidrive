@@ -56,3 +56,20 @@ Newest changes are added at the bottom.
 ## Why file versions were not added
 Keeping old versions means storing a full extra copy of a file each time it changes. It uses more **cloud storage** (not much server memory). If asked: it can be made reasonable by keeping only the last 3 versions, counting them in the user's quota, and skipping identical files using the SHA-256 hash.
 
+
+---
+
+## 9. Starred (favourite) files
+- **For the user:** click the star next to a file. All starred files appear on the new "Starred" page.
+- **How:** one new column `starred` in the `files` table. `PATCH /api/files/{id}/star` switches it and `GET /api/files/starred` lists them. Only the owner can star a file.
+- **Files:** `File`, `FileService`, `FileController`, `Dtos`, `js/app.js`, `js/ui.js`, `dashboard.css`
+
+## 10. Bulk actions
+- **For the user:** tick several files (or all), then Download ZIP, Move or Delete them together.
+- **How:** `POST /api/files/bulk/trash`, `/bulk/move` and `/bulk/download`. The server first checks the user's permission on **every** selected file, so if one is not allowed nothing happens. The ZIP is written straight to the response, one file at a time, so the server never holds all files in memory. Limit: 50 files at a time.
+- **Files:** `FileService`, `FileController`, `js/app.js`, `dashboard.css`
+
+## 11. Share notifications
+- **For the user:** the bell shows a red number when someone shares a file with you or changes your access. Clicking it lists the messages and marks them read. Activity history is still available from the same box.
+- **How:** a new table `notifications`. Sharing a file adds a row for the receiver. The page asks the server every 30 seconds (this is called *polling*). Instant push using WebSockets would be a possible improvement.
+- **Files:** `Notification`, `NotificationRepository`, `NotificationService`, `FileShareService`, `AccountController`, `js/app.js`, `dashboard.css`
