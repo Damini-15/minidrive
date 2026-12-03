@@ -356,3 +356,28 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 
 .days-left { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .days-left.soon { color: var(--danger); font-weight: 600; }
+
+/* ---------- search snippets ---------- */
+.tr .name .title { min-width: 0; }
+.tr .name .title b { display: block; }
+.snippet { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- public links ---------- */
+.public-link-btn { margin-top: 14px; }
+.link-form { display: grid; grid-template-columns: 170px 1fr; gap: 10px; margin: 14px 0; }
+.link-form .select { height: 44px; }
+.link-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.link-row:last-child { border: 0; }
+.link-row .input { height: 36px; font-size: 12px; }
+.link-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.danger-link { color: var(--danger); }
+
+/* ---------- public share page ---------- */
+.share-page { max-width: 720px; margin: 48px auto; padding: 0 16px; }
+.share-page .panel { text-align: center; padding: 32px 24px; }
+.share-page h1 { font-size: 20px; margin: 14px 0 6px; overflow-wrap: anywhere; }
+.share-page form { display: flex; gap: 10px; max-width: 380px; margin: 18px auto 0; }
+.share-page .error { color: var(--danger); margin-top: 12px; }
+.share-page img.preview, .share-page iframe.preview { width: 100%; border: 1px solid var(--line); border-radius: 12px; margin-top: 18px; }
+.share-page iframe.preview { height: 65vh; }
+.share-page a.btn { display: inline-flex; margin-top: 18px; text-decoration: none; }

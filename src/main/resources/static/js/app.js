@@ -150,6 +150,64 @@ function fileActions(file) {
         can(file, "OWNER") && ibtn("trash", "Delete", () => trashFile(file), "danger"));
 }
 
+// ---------- public links ----------
+
+const linkUrl = token => `${location.origin}/share.html#${token}`;
+
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        toast("Link copied", "success");
+    } catch {
+        toast("Could not copy. Select the link and copy it manually.", "error");
+    }
+}
+
+function openPublicLinks(file) {
+    const days = h("select", { class: "select", "aria-label": "Link lasts for" },
+        h("option", { value: "1" }, "Expires in 1 day"),
+        h("option", { value: "7", selected: true }, "Expires in 7 days"),
+        h("option", { value: "30" }, "Expires in 30 days"));
+    const password = h("input", { class: "input", type: "password", maxlength: "64", autocomplete: "new-password", placeholder: "Password (optional)" });
+    const list = h("div", { class: "access" });
+
+    const load = async () => {
+        const links = await api(`/files/${file.id}/links`).catch(() => []);
+        list.replaceChildren(
+            h("h4", {}, links.length ? "Active links" : "No active links"),
+            ...links.map(link => h("div", { class: "link-row" },
+                h("input", { class: "input", readonly: true, value: linkUrl(link.token), "aria-label": "Link address", onfocus: e => e.target.select() }),
+                h("div", { class: "link-meta" },
+                    h("small", { class: "muted" }, `Expires ${fmtDate(link.expiresAt)} · ${link.hasPassword ? "password protected" : "no password"} · opened ${link.openCount}×`),
+                    h("div", { class: "row" },
+                        h("button", { class: "link", type: "button", onclick: () => copyText(linkUrl(link.token)) }, "Copy"),
+                        h("button", { class: "link danger-link", type: "button", onclick: async () => {
+                            if (await act(() => api(`/links/${link.id}`, { method: "DELETE" }), "Link disabled")) load();
+                        } }, "Disable"))))));
+    };
+
+    modal({
+        title: `Public link for "${file.name}"`,
+        content: h("div", {},
+            h("p", { class: "muted" }, "Anyone with the link can open this file without an account until it expires."),
+            h("div", { class: "link-form" }, days, password),
+            list),
+        buttons: [
+            { label: "Done", kind: "ghost" },
+            {
+                label: "Create link", kind: "primary", onClick: async () => {
+                    const link = await act(() => api(`/files/${file.id}/links`, {
+                        method: "POST", json: { days: Number(days.value), password: password.value },
+                    }), "Link created");
+                    if (link) { password.value = ""; load(); }
+                    return false;
+                },
+            },
+        ],
+    });
+    load();
+}
+
 // ---------- share dialog ----------
 
 const PERMISSION_OPTIONS = [
@@ -230,7 +288,9 @@ function openShare(file) {
         className: "share",
         content: h("div", {},
             h("div", { class: "share-row" }, h("div", { class: "share-wrap", style: "flex:1" }, field, dropdown), select),
-            access),
+            access,
+            file.permission === "OWNER" && h("button", { class: "link public-link-btn", type: "button", onclick: () => openPublicLinks(file) },
+                "Create a public link (no account needed) →")),
         buttons: [
             { label: "Done", kind: "ghost" },
             {
@@ -560,7 +620,10 @@ async function files() {
         h("div", { class: "tr th" }, h("span", {}, "Name"), h("span", {}, "Type"), h("span", {}, "Size"), h("span", {}, "Uploaded"), h("span", {})),
         list.map(f => h("div", { class: "tr" },
             h("div", { class: "name" }, fileThumb(f),
-                h("b", { title: f.name, onclick: () => previewFile(f) }, f.name),
+                h("div", { class: "title" },
+                    h("b", { title: f.name, onclick: () => previewFile(f) }, f.name),
+                    f.snippet && h("small", { class: "snippet", title: f.snippet }, `…${f.snippet}…`)),
+                f.permission !== "OWNER" && h("span", { class: "badge shared-pill" }, `From ${f.ownerName}`),
                 f.sharedCount > 0 && h("span", { class: "badge shared-pill" }, "Shared")),
             h("span", { class: "muted" }, f.type),
             h("span", {}, fmtSize(f.size)),
