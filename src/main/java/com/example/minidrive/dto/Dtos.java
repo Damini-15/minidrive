@@ -22,11 +22,30 @@ public final class Dtos {
             String ownerEmail,
             String permission,
             long sharedCount,
-            Long shareId) {
+            Long shareId,
+            String snippet) {
+
+        /** Copy of this file carrying the piece of text that matched a search. */
+        public FileDto withSnippet(String text) {
+            return new FileDto(id, name, type, kind, size, createdAt, deletedAt, purgeAt, folderId,
+                    ownerName, ownerEmail, permission, sharedCount, shareId, text);
+        }
     }
 
     /** One outgoing share: a file I shared and who received it. */
     public record SharedByMeDto(Long shareId, FileDto file, UserDto sharedWith, String permission, String createdAt) {
+    }
+
+    public record LinkDto(Long id, String token, boolean hasPassword, String expiresAt, long openCount) {
+    }
+
+    public record PublicLinkDto(boolean passwordRequired, String name, Long size, String expiresAt) {
+    }
+
+    public record LinkRequest(Integer days, String password) {
+    }
+
+    public record LinkPasswordRequest(String password) {
     }
 
     public record FolderDto(Long id, String name, String createdAt, long fileCount) {

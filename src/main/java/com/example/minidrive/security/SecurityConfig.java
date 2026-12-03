@@ -76,6 +76,8 @@ public class SecurityConfig {
                                 "/login.html",
                                 "/register.html",
                                 "/dashboard.html",
+                                "/share.html",
+                                "/api/public/**",
                                 "/style.css",
                                 "/dashboard.css",
                                 "/script.js",

@@ -35,6 +35,8 @@ public class FileService {
     private final ActivityService activityService;
     private final ThumbnailService thumbnailService;
     private final StorageService storageService;
+    private final FileTextService fileTextService;
+    private final com.example.minidrive.repository.ShareLinkRepository shareLinkRepository;
 
     @Value("${app.trash.retention-days:30}")
     private int trashRetentionDays;
@@ -50,7 +52,9 @@ public class FileService {
             FolderRepository folderRepository,
             ActivityService activityService,
             ThumbnailService thumbnailService,
-            StorageService storageService) {
+            StorageService storageService,
+            FileTextService fileTextService,
+            com.example.minidrive.repository.ShareLinkRepository shareLinkRepository) {
         this.s3Service = s3Service;
         this.fileRepository = fileRepository;
         this.userRepository = userRepository;
@@ -59,6 +63,8 @@ public class FileService {
         this.activityService = activityService;
         this.thumbnailService = thumbnailService;
         this.storageService = storageService;
+        this.fileTextService = fileTextService;
+        this.shareLinkRepository = shareLinkRepository;
     }
 
     // ---------- helpers ----------
@@ -134,7 +140,8 @@ public class FileService {
                 owner.getEmail(),
                 permission.name(),
                 sharedCount,
-                shareId);
+                shareId,
+                null);
     }
 
     public static String displayName(User user) {
@@ -181,7 +188,8 @@ public class FileService {
                     "Storage quota exceeded. Free up space by emptying the trash");
         }
 
-        String hash = sha256(multipart.getBytes());
+        byte[] bytes = multipart.getBytes();
+        String hash = sha256(bytes);
         if (!allowDuplicate) {
             var existing = fileRepository.findFirstByUserIdAndContentHashAndIsDeletedFalse(user.getId(), hash);
             if (existing.isPresent()) {
@@ -202,6 +210,7 @@ public class FileService {
         file.setFileType(FileKind.contentType(name));
         file.setIsDeleted(false);
         file = fileRepository.save(file);
+        fileTextService.index(file.getId(), name, bytes);
 
         activityService.log(user, "UPLOAD", name, null);
         return dto(file, Permission.OWNER, 0, null);
@@ -247,17 +256,48 @@ public class FileService {
         boolean searching = q != null && !q.isBlank();
         String needle = searching ? q.trim().toLowerCase(Locale.ROOT) : "";
 
+        if (searching) {
+            return search(user, needle, kind, comparator(sort, dir), counts);
+        }
+
         List<File> files = fileRepository.findByUserIdAndIsDeletedFalse(user.getId()).stream()
-                .filter(f -> all || searching
+                .filter(f -> all
                         || (folderId == null ? f.getFolder() == null
                         : f.getFolder() != null && f.getFolder().getId().equals(folderId)))
-                .filter(f -> !searching || f.getFileName().toLowerCase(Locale.ROOT).contains(needle))
                 .filter(f -> kind == null || kind.isBlank() || kind.equals(FileKind.of(f.getFileName())))
                 .sorted(comparator(sort, dir))
                 .toList();
 
         return files.stream()
                 .map(f -> dto(f, Permission.OWNER, counts.getOrDefault(f.getId(), 0L), null))
+                .toList();
+    }
+
+    /** Matches file names and the text inside files, across my own files and files shared with me. */
+    private List<FileDto> search(User user, String needle, String kind, Comparator<File> order,
+                                 Map<Long, Long> counts) {
+        Map<Long, FileShare> incoming = fileShareRepository.findBySharedWithUserId(user.getId()).stream()
+                .filter(s -> !deleted(s.getFile()))
+                .collect(Collectors.toMap(s -> s.getFile().getId(), Function.identity(), (x, y) -> x));
+
+        List<File> candidates = java.util.stream.Stream.concat(
+                        fileRepository.findByUserIdAndIsDeletedFalse(user.getId()).stream(),
+                        incoming.values().stream().map(FileShare::getFile))
+                .filter(f -> kind == null || kind.isBlank() || kind.equals(FileKind.of(f.getFileName())))
+                .toList();
+
+        Map<Long, String> inText = fileTextService.search(candidates.stream().map(File::getId).toList(), needle);
+
+        return candidates.stream()
+                .filter(f -> f.getFileName().toLowerCase(Locale.ROOT).contains(needle) || inText.containsKey(f.getId()))
+                .sorted(order)
+                .map(f -> {
+                    FileShare share = incoming.get(f.getId());
+                    FileDto found = share == null
+                            ? dto(f, Permission.OWNER, counts.getOrDefault(f.getId(), 0L), null)
+                            : dto(f, parse(share.getPermission()), 0, share.getId());
+                    return found.withSnippet(inText.get(f.getId()));
+                })
                 .toList();
     }
 
@@ -414,6 +454,8 @@ public class FileService {
             throw ApiException.badRequest("Move the file to the trash first");
         }
         fileShareRepository.deleteAll(fileShareRepository.findByFileId(file.getId()));
+        shareLinkRepository.deleteAll(shareLinkRepository.findByFileId(file.getId()));
+        fileTextService.remove(file.getId());
         s3Service.deleteFile(file.getFilePath());
         fileRepository.delete(file);
         activityService.log(user, "DELETE", file.getFileName(), "deleted permanently");
@@ -431,6 +473,8 @@ public class FileService {
         for (File file : fileRepository.findByIsDeletedTrueAndDeletedAtBefore(cutoff)) {
             try {
                 fileShareRepository.deleteAll(fileShareRepository.findByFileId(file.getId()));
+                shareLinkRepository.deleteAll(shareLinkRepository.findByFileId(file.getId()));
+                fileTextService.remove(file.getId());
                 s3Service.deleteFile(file.getFilePath());
                 fileRepository.delete(file);
                 activityService.log(file.getUser(), "DELETE", file.getFileName(),
