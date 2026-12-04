@@ -4,6 +4,7 @@ import com.example.minidrive.dto.RegisterRequest;
 import com.example.minidrive.entity.User;
 import com.example.minidrive.exception.ApiException;
 import com.example.minidrive.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -21,6 +22,10 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
 
+    // set to false on the live site to stop strangers creating accounts
+    @Value("${app.registration.enabled:true}")
+    private boolean registrationEnabled;
+
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
@@ -32,6 +37,10 @@ public class AuthService {
     }
 
     public User register(RegisterRequest request) {
+
+        if (!registrationEnabled) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "New sign-ups are turned off");
+        }
 
         if (request.getEmail() == null || request.getEmail().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email is required");

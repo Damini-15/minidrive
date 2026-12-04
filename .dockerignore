@@ -1,0 +1,6 @@
+.git
+.idea
+target
+# never copy local passwords into the image
+src/main/resources/application-local.properties
+src/main/resources/static.zip

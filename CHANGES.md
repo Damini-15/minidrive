@@ -156,3 +156,14 @@ All keep the same indigo colours. No database or server code changed; these are 
 - **Files:** `dashboard.css`, `js/theme-init.js`
 
 **Also fixed:** on narrow (phone) screens the profile picture in the top bar was hidden.
+
+---
+
+## 18. Preparing to put the app online (deployment)
+- **Plan:** Render runs the app, TiDB Cloud (MySQL-compatible) stores the data, and AWS S3 stores the files. Render provides the HTTPS link.
+- **Dockerfile:** a recipe Render follows. It first builds the jar with Maven, then runs it on a small Java image, with memory limits that suit a free server.
+- **No passwords in the code:** the database login and AWS keys are typed into Render as *environment variables*. `.dockerignore` stops the local password file from being copied into a build.
+- **Sign-up switch:** setting `APP_REGISTRATION_ENABLED=false` stops new accounts, so strangers cannot use our storage. Existing users can still log in.
+- **Port:** hosting services choose the port, so the app reads `PORT` and uses 8080 when it is not set.
+- **Online settings:** SQL logging is off, the login cookie is only sent over HTTPS, and the app trusts Render's forwarded headers.
+- **Files:** `Dockerfile`, `.dockerignore`, `AuthService`, `application.properties`
