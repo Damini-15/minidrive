@@ -1,3 +1,4 @@
 # Copy this file to application-local.properties and fill in your own values.
 # application-local.properties is git-ignored. Alternatively set the DB_PASSWORD environment variable.
+# Local development uses MySQL (the default URL is jdbc:mysql://localhost:3306/minidrive).
 spring.datasource.password=your_mysql_password

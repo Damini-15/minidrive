@@ -1,6 +1,13 @@
 .git
 .idea
+.vscode
 target
+*.pptx
+*.md
+.DS_Store
+**/.DS_Store
+docker-compose.yml
+.env
 # never copy local passwords into the image
 src/main/resources/application-local.properties
 src/main/resources/static.zip

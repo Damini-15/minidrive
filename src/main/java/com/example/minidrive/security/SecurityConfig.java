@@ -78,6 +78,7 @@ public class SecurityConfig {
                                 "/dashboard.html",
                                 "/share.html",
                                 "/api/public/**",
+                                "/actuator/health/**",
                                 "/style.css",
                                 "/dashboard.css",
                                 "/script.js",

@@ -167,3 +167,12 @@ All keep the same indigo colours. No database or server code changed; these are 
 - **Port:** hosting services choose the port, so the app reads `PORT` and uses 8080 when it is not set.
 - **Online settings:** SQL logging is off, the login cookie is only sent over HTTPS, and the app trusts Render's forwarded headers.
 - **Files:** `Dockerfile`, `.dockerignore`, `AuthService`, `application.properties`
+
+---
+
+## Production readiness: PostgreSQL, Docker, Render
+- **Databases:** local development keeps using MySQL (default URL in `application.properties`). The `prod` profile (`application-prod.properties`, set automatically by the Dockerfile) uses PostgreSQL. Both drivers are in `pom.xml`; Hibernate picks the SQL dialect from the JDBC URL.
+- **Env vars on Render:** `DB_HOST`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` (or one `DB_URL` JDBC string), plus `AWS_S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`.
+- **Portability fixes:** document search was MySQL-only native SQL (`locate`, `MEDIUMTEXT`). It is now one HQL query that runs on both, and the text column type is chosen by Hibernate per database.
+- **Docker:** non-root image, health check, `docker-compose.yml` (app + Postgres), `.env.example`, `render.yaml` blueprint.
+- **Hardening:** `/actuator/health` for health checks; internal error messages no longer sent to the browser; SameSite/HttpOnly/Secure session cookie; graceful shutdown; SQL logging off; DB pool size configurable.

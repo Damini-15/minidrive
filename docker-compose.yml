@@ -1,0 +1,38 @@
+# Run the whole app locally the way production runs it (PostgreSQL):
+#   docker compose up --build        then open http://localhost:8080
+# AWS credentials are read from your shell / .env file (see .env.example).
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: minidrive
+      POSTGRES_USER: minidrive
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-minidrive}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minidrive -d minidrive"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      DB_HOST: db
+      DB_NAME: minidrive
+      DB_USERNAME: minidrive
+      DB_PASSWORD: ${DB_PASSWORD:-minidrive}
+      AWS_REGION: ${AWS_REGION:-eu-north-1}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      # plain http on localhost, so the "secure" cookie flag must be off
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
+
+volumes:
+  pgdata:

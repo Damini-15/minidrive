@@ -97,7 +97,7 @@ public class FileTextService {
             return Map.of();
         }
         return repository.search(ids, q).stream()
-                .collect(Collectors.toMap(FileTextRepository.Match::getFileId, FileTextRepository.Match::getSnippet));
+                .collect(Collectors.toMap(row -> ((Number) row[0]).longValue(), row -> (String) row[1], (a, b) -> a));
     }
 
     public void remove(Long fileId) {

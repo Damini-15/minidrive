@@ -2,6 +2,9 @@ package com.example.minidrive.entity;
 
 import jakarta.persistence.*;
 import lombok.Getter;
+import org.hibernate.Length;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.Setter;
 
 /**
@@ -18,6 +21,8 @@ public class FileText {
     @Column(name = "file_id")
     private Long fileId;
 
-    @Column(name = "content", nullable = false, columnDefinition = "MEDIUMTEXT")
+    // LONG32 = unlimited text: MySQL creates LONGTEXT, PostgreSQL creates TEXT
+    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
+    @Column(name = "content", nullable = false, length = Length.LONG32)
     private String content;
 }

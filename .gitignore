@@ -34,3 +34,6 @@ build/
 
 # Local secrets
 src/main/resources/application-local.properties
+
+# local env file for docker compose
+.env
